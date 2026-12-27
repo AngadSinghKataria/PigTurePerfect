@@ -33,6 +33,11 @@ import { traceBezierPathToCanvas2D } from '../vector/bezierPath';
 import { drawVectorLayerToCanvas2D } from '../vector/shapeGenerators';
 import { drawTextLayerToCanvas2D } from '../vector/textRenderer';
 import { drawSeamlessTilePreview } from '../brush/brushEngine';
+import {
+  applyColorReplacementsToRgba,
+  applyCvdToRgba,
+  hasActiveColorReplacements,
+} from '../superpowers/colorIntel';
 
 function clamp255(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
@@ -539,6 +544,9 @@ export function compositeDocumentToBitmap(
   }
 
   compositeSiblingListPureJs(doc.rootOrder, out, w, h, doc, tileStore, assetStore);
+  if (hasActiveColorReplacements(doc.colorReplacements)) {
+    applyColorReplacementsToRgba(out, doc.colorReplacements);
+  }
   return { width: w, height: h, data: out };
 }
 
@@ -1289,6 +1297,12 @@ export class Canvas2DCompositor implements StudioCompositor {
     }
 
     this.compositeSiblingList(doc.rootOrder, outCanvas, doc, tileStore, assetStore, mipLevel, scale);
+
+    if (hasActiveColorReplacements(doc.colorReplacements)) {
+      const img = ctx.getImageData(0, 0, w, h);
+      applyColorReplacementsToRgba(img.data, doc.colorReplacements);
+      ctx.putImageData(img, 0, 0);
+    }
   }
 
   renderViewport(opts: RenderOptions): void {
@@ -1303,6 +1317,16 @@ export class Canvas2DCompositor implements StudioCompositor {
 
     this.compCanvas = this.ensureCanvas(this.compCanvas, workW, workH);
     this.compositeInto(this.compCanvas, doc, tileStore, assetStore, mipLevel, workScale, false);
+
+    // Viewport-only Live Colorblindness (CVD) Simulator — never alters exported pixels!
+    if (doc.colorProofing && doc.colorProofing !== 'none') {
+      const cctx = this.compCanvas.getContext('2d');
+      if (cctx) {
+        const img = cctx.getImageData(0, 0, workW, workH);
+        applyCvdToRgba(img.data, doc.colorProofing);
+        cctx.putImageData(img, 0, 0);
+      }
+    }
 
     const dpr = Math.max(1, viewport.dpr);
     tctx.save();

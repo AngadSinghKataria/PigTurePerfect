@@ -453,6 +453,66 @@ export interface StudioGuide {
   position: number;
 }
 
+export type ColorProofingMode =
+  | 'none'
+  | 'protanopia'
+  | 'deuteranopia'
+  | 'tritanopia'
+  | 'achromatopsia';
+
+export type SafeZoneOverlayId =
+  | 'none'
+  | 'reels-9x16'
+  | 'ig-4x5'
+  | 'ig-1x1'
+  | 'yt-16x9'
+  | 'print-bleed';
+
+export interface ColorReplacementRule {
+  id: string;
+  enabled: boolean;
+  sourceHex: string;
+  targetHex: string;
+  tolerance: number; // 1..100
+  softness: number; // 0..100
+  preserveLuminance: boolean;
+}
+
+export interface MultiCropFocalPoint {
+  x: number; // 0..1 normalized
+  y: number; // 0..1 normalized
+}
+
+export type MacroStepKind =
+  | 'add-adjustment'
+  | 'add-smart-filter'
+  | 'apply-layer-style'
+  | 'add-color-swap'
+  | 'add-text-watermark'
+  | 'add-shape-badge'
+  | 'crop-aspect'
+  | 'resize-canvas';
+
+export interface MacroStep {
+  id: string;
+  kind: MacroStepKind;
+  label: string;
+  enabled: boolean;
+  params: Record<string, unknown>;
+}
+
+export interface StudioMacroRecipe {
+  id: string;
+  schemaVersion: 1;
+  app: 'PigTure Studio Pro';
+  name: string;
+  description: string;
+  category: 'Starter' | 'Custom';
+  badge?: string;
+  createdAt: number;
+  steps: MacroStep[];
+}
+
 export interface StudioDocument {
   id: string;
   schemaVersion: 2;
@@ -470,8 +530,11 @@ export interface StudioDocument {
   rulerUnit?: RulerUnit;
   guidesLocked?: boolean;
   seamlessWrap: { enabled: boolean; previewMode: 'grid' | 'half-drop' | 'half-brick' };
-  colorProofing: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
-  safeZoneOverlay: 'none' | 'reels-9x16' | 'ig-4x5' | 'ig-1x1' | 'yt-16x9' | 'print-bleed';
+  colorProofing: ColorProofingMode;
+  safeZoneOverlay: SafeZoneOverlayId;
+  colorReplacements?: ColorReplacementRule[];
+  multiCropFocals?: Record<string, MultiCropFocalPoint>;
+  savedMacros?: StudioMacroRecipe[];
   snapshots: StudioSnapshotSlot[];
   customBrushPresets?: SerializedBrushPreset[];
   colorSwatches?: string[];

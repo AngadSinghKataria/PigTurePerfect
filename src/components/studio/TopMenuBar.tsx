@@ -4,6 +4,7 @@ import {
   FilePlus2,
   FolderOpen,
   Grid,
+  LayoutGrid,
   Maximize2,
   Minimize2,
   Redo2,
@@ -226,6 +227,23 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
         >
           <Grid className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline">Grid</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => engine.setMultiCropModalOpen(true)}
+          data-studio-safezones-btn
+          className={`comic-btn px-2 py-1.5 text-xs ${
+            snap.doc.safeZoneOverlay !== 'none' ? 'comic-btn-green' : 'comic-btn-white'
+          }`}
+          title="Preview Social & Print Safe-Zones (9:16, 4:5, 1:1, 16:9, Print Bleed) & 1-Click Multi-Crop ZIP Pack"
+        >
+          <LayoutGrid
+            className={`h-3.5 w-3.5 shrink-0 ${
+              snap.doc.safeZoneOverlay !== 'none' ? '' : 'text-[#FF5470]'
+            }`}
+          />
+          <span className="hidden sm:inline">Safe Zones</span>
         </button>
 
         <button

@@ -403,8 +403,43 @@ function buildFullFeatureDocument(): {
     rulerUnit: 'cm',
     guidesLocked: true,
     seamlessWrap: { enabled: true, previewMode: 'half-drop' },
-    colorProofing: 'none',
-    safeZoneOverlay: 'ig-4x5',
+    colorProofing: 'deuteranopia',
+    safeZoneOverlay: 'reels-9x16',
+    colorReplacements: [
+      {
+        id: 'swap-1',
+        enabled: true,
+        sourceHex: '#FF85B3',
+        targetHex: '#38BDF8',
+        tolerance: 28,
+        softness: 18,
+        preserveLuminance: true,
+      },
+    ],
+    multiCropFocals: {
+      'reels-9x16': { x: 0.42, y: 0.35 },
+      'ig-4x5': { x: 0.55, y: 0.48 },
+    },
+    savedMacros: [
+      {
+        id: 'macro-piggy-glow',
+        schemaVersion: 1,
+        app: 'PigTure Studio Pro',
+        name: 'Piggy Poster Pop',
+        description: 'Warm glow + crisp sticker outline',
+        category: 'Custom',
+        createdAt: 1700000000100,
+        steps: [
+          {
+            id: 'step-1',
+            kind: 'add-adjustment',
+            label: 'Add Vibrance',
+            enabled: true,
+            params: { adjustmentType: 'vibrance', vibrance: 35 },
+          },
+        ],
+      },
+    ],
     snapshots: [
       {
         id: 'A',
@@ -464,6 +499,17 @@ describe('Phase 9 — Compact Binary .pig Archive Round-Trip', () => {
     expect(unpacked.doc.guides).toHaveLength(2);
     expect(unpacked.doc.guidesLocked).toBe(true);
     expect(unpacked.doc.seamlessWrap).toEqual({ enabled: true, previewMode: 'half-drop' });
+    // Verify Phase 8 Superpowers document fields round-trip 100% losslessly too
+    expect(unpacked.doc.colorProofing).toBe('deuteranopia');
+    expect(unpacked.doc.safeZoneOverlay).toBe('reels-9x16');
+    expect(unpacked.doc.colorReplacements).toHaveLength(1);
+    expect(unpacked.doc.colorReplacements?.[0].targetHex).toBe('#38BDF8');
+    expect(unpacked.doc.multiCropFocals?.['reels-9x16']).toEqual({ x: 0.42, y: 0.35 });
+    expect(unpacked.doc.savedMacros).toHaveLength(1);
+    expect(unpacked.doc.savedMacros?.[0].name).toBe('Piggy Poster Pop');
+    expect(engine.doc.colorReplacements).toHaveLength(1);
+    expect(engine.doc.multiCropFocals?.['ig-4x5']).toEqual({ x: 0.55, y: 0.48 });
+    expect(engine.doc.savedMacros?.[0].steps).toHaveLength(1);
     expect(unpacked.doc.snapshots).toHaveLength(1);
     expect(unpacked.doc.rootOrder).toEqual(doc.rootOrder);
     expect(unpacked.doc.childOrderByGroup['grp-main']).toEqual(['lyr-photo', 'lyr-paint']);

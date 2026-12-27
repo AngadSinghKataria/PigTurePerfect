@@ -20,6 +20,8 @@ import { LayerStackPanel } from './layers/LayerStackPanel';
 import { GuidesAndAlignInspector } from './vector/RulersAndGuidesOverlay';
 import { TextInspector } from './vector/TextInspector';
 import { VectorShapeInspector } from './vector/VectorShapeInspector';
+import { ColorIntelPanel } from './superpowers/ColorIntelPanel';
+import { MacroPanel } from './superpowers/MacroPanel';
 
 registerPhase3Adjustments();
 registerPhase3Filters();
@@ -86,6 +88,12 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB: RULERS, GUIDES, GRID & ALIGN/DISTRIBUTE (Phase 6) */}
       {activeTab === 'guides' && <GuidesAndAlignInspector engine={engine} snap={snap} />}
+
+      {/* TAB: COLOR INTELLIGENCE SUITE (Phase 8) */}
+      {activeTab === 'color-intel' && <ColorIntelPanel engine={engine} snap={snap} />}
+
+      {/* TAB: MACRO / RECIPE RECORDER & BATCH REPLAY (Phase 8) */}
+      {activeTab === 'macros' && <MacroPanel engine={engine} snap={snap} />}
 
       {/* TAB 2: CUTOUT & CANVAS */}
       {activeTab === 'cutout' && (

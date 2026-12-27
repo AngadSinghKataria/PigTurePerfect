@@ -124,9 +124,14 @@ export const TOOLS: ToolMeta[] = [
           'Box, Oval, Freehand Lasso, Shape Cutout, Magnet Lasso (edge snapping), Quick Select Brush, Curve Pen, Magic Wand (AA + All Layers), Color Range, Refine Hair & Edges (Guided Filter + Halo Cleanup), Modify Cutout (Expand/Contract/Border/Smooth/Feather/Transform), Saved Channels & AI Magic Cutout',
       },
       {
+        label: 'Beyond-Photoshop Superpowers',
+        value:
+          '1-Click Dominant Color Palette Extractor (Copy Hex & CSS Variables), Live Non-Destructive Color Replacement, Viewport Colorblindness Simulator (Protanopia/Deuteranopia/Tritanopia/Achromatopsia), Live Text WCAG AA/AAA Contrast Checker with 1-Click Auto-Fix, Macro Recipe Recorder (.pigrecipe.json + Batch Photo ZIP Replay), and Multi-Ratio Social & Print Safe-Zones + 1-Click Multi-Crop Export Pack ZIP',
+      },
+      {
         label: 'Local Projects, PSD & Export',
         value:
-          'Compact lossless .pig local project Save/Open (Cmd/Ctrl+S, Cmd/Ctrl+O + File System Access API & legacy .pigture.json), Editable Layered PSD Import & Export (folders, masks, clipping, text, 27 blend modes), and Pro Export Dialog with Live Target File Size (KB/MB) Optimizer for PNG, JPG, WebP, TIFF & PDF',
+          'Compact lossless .pig local project Save/Open (Cmd/Ctrl+S, Cmd/Ctrl+O + File System Access API & legacy .pigture.json), Editable Layered PSD Import & Export (folders, masks, clipping, text, 27 blend modes), Multi-Crop Social/Print ZIP Pack, .pigrecipe.json macros, and Pro Export Dialog with Live Target File Size (KB/MB) Optimizer for PNG, JPG, WebP, TIFF & PDF',
       },
     ],
     faqs: [
