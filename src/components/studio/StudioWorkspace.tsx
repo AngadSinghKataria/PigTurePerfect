@@ -7,6 +7,7 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import { ContextualActionBar } from './ContextualActionBar';
 import { HistoryScrubberBar } from './HistoryScrubberBar';
 import { NewDocumentModal, ResizeCanvasModal } from './io/NewDocumentModal';
+import { BlendIfModal } from './layers/BlendIfModal';
 import { LeftToolDock } from './LeftToolDock';
 import { RightInspectorDock } from './RightInspectorDock';
 import { TopMenuBar } from './TopMenuBar';
@@ -40,6 +41,8 @@ export const StudioWorkspace: React.FC = () => {
         const s = engine.getSnapshot();
         if (s.commandPaletteOpen) {
           engine.setCommandPaletteOpen(false);
+        } else if (s.blendIfModalLayerId) {
+          engine.openBlendIfModal(null);
         } else if (s.newDocModalOpen) {
           engine.setNewDocModalOpen(false);
         } else if (s.resizeCanvasModalOpen) {
@@ -81,7 +84,7 @@ export const StudioWorkspace: React.FC = () => {
       <TopMenuBar engine={engine} snap={snap} />
 
       {/* Main 3-Pane Responsive Studio Grid */}
-      <div className="grid min-w-0 max-w-full gap-3 lg:grid-cols-12">
+      <div className="grid min-w-0 max-w-full items-start gap-3 lg:grid-cols-12">
         {/* Left Tool Dock */}
         <LeftToolDock engine={engine} snap={snap} />
 
@@ -100,6 +103,7 @@ export const StudioWorkspace: React.FC = () => {
       <CommandPaletteModal engine={engine} snap={snap} />
       <NewDocumentModal engine={engine} snap={snap} />
       <ResizeCanvasModal engine={engine} snap={snap} />
+      <BlendIfModal engine={engine} snap={snap} />
     </div>
   );
 };

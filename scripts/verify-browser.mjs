@@ -241,6 +241,86 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase1-desktop.png'), fullPage: false });
   saveShotCopy('studio-phase1-desktop.png');
 
+  // PigTure Studio Pro (Phase 2 E2E: Nested Layer Groups, Clipping Masks, 27 Blend Modes, Blend If, Live fx + Verified Desktop Screenshot)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.waitForTimeout(450);
+
+  // Switch to Pro mode to showcase full Phase 2 Pro Layer Stack & fx
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(200);
+
+  // Apply Neon Glow fx preset to Comic Title (top default text layer) & expand its fx pills
+  const titleRow = page.locator('[data-layer-kind="text"]').first();
+  await titleRow.click();
+  await page.locator('[data-fx-preset="neon-glow"]').click();
+  await page.waitForTimeout(200);
+  const titleLayerId = await titleRow.getAttribute('data-layer-row');
+  if (titleLayerId) {
+    await page.locator(`[data-fx-pill-toggle="${titleLayerId}"]`).click();
+  }
+
+  // Create a Layer Folder, add a Sticker Shape inside it with Sticker Outline fx, then clip a Pattern Fill to the Shape!
+  await page.locator('[data-add-layer-kind="group"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-add-layer-kind="vector"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-fx-preset="sticker-outline"]').click();
+  await page.waitForTimeout(200);
+
+  const shapeRow = page.locator('[data-layer-kind="vector"]').first();
+  const shapeId = await shapeRow.getAttribute('data-layer-row');
+  if (shapeId) {
+    await page.locator(`[data-fx-pill-toggle="${shapeId}"]`).click();
+  }
+
+  // Add a Fill layer inside the same folder right above the shape, clip it, and set Blend Mode to Vivid Light!
+  await page.locator('[data-add-layer-kind="fill"]').click();
+  await page.waitForTimeout(150);
+  const fillRow = page.locator('[data-layer-kind="fill"]').first();
+  const fillId = await fillRow.getAttribute('data-layer-row');
+  if (fillId) {
+    await page.locator(`[data-clip-toggle="${fillId}"]`).click();
+    await page.waitForTimeout(150);
+    const clippedAttr = await page.locator(`[data-layer-row="${fillId}"]`).getAttribute('data-layer-clipped');
+    if (clippedAttr !== 'true') {
+      errors.push('Studio Phase 2 Clipping Mask toggle failed on Fill layer');
+    }
+  }
+  await page.locator('[data-blend-mode-select]').selectOption('vivid-light');
+  await page.waitForTimeout(150);
+
+  // Verify Blend If modal opens, applies preset, has zero overflow, and closes cleanly
+  await page.locator('[data-open-blendif]').click();
+  await page.locator('[data-blendif-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-blendif-channel="r"]').click();
+  await page.locator('[data-blendif-modal]').getByRole('button', { name: 'Done' }).click();
+  await page.locator('[data-blendif-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // Verify all 27 blend modes exist in the select
+  const blendOptionCount = await page.locator('[data-blend-mode-select] option').count();
+  if (blendOptionCount < 27) {
+    errors.push(`Studio Phase 2 expected >=27 blend mode options, found ${blendOptionCount}`);
+  }
+
+  // Re-select the Sticker Shape so the Layer Styles Panel shows Sticker Outline (Stroke + Drop Shadow) active
+  await shapeRow.click();
+  await page.waitForTimeout(300);
+
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  const studioP2Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (studioP2Overflow) {
+    errors.push('Desktop horizontal overflow on interactive /studio/ (Phase 2 Groups + Clip + fx)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase2-layers-fx.png'), fullPage: false });
+  saveShotCopy('studio-phase2-layers-fx.png');
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();

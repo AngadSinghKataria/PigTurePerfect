@@ -7,7 +7,6 @@ import {
   encodeTiff,
   type PsdLayerInput,
 } from '@/lib/engines/formats';
-import { boxFilterFloat } from '@/lib/engines/matting';
 import {
   buildAiSubjectSelection,
   buildBezierSelection,
@@ -50,17 +49,24 @@ import {
   createDefaultTransform,
   flattenLayerIdsBottomToTop,
   isLayerLocked,
+  isPixelsLocked,
+  isPositionLocked,
   makeStudioId,
+  type BlendIfConfig,
   type BlendMode27,
   type CanvasAnchor,
   type CropStraightenDraft,
   type InspectorTabId,
+  type LayerColorTag,
   type LayerKind,
+  type LayerLockFlags,
+  type LayerStylesConfig,
   type StudioDocument,
   type StudioLayerNode,
   type ToolId,
   type WorkspaceMode,
 } from './types';
+import { LAYER_STYLE_PRESETS } from './compositor/layerStyleShaders';
 
 export interface SplitViewState {
   enabled: boolean;
@@ -88,6 +94,9 @@ export interface StudioUISnapshot {
   polyPoints: Array<{ x: number; y: number }>;
   maskBrushVal: 0 | 128 | 255;
   maskBrushSize: number;
+  maskBrushHardness: number;
+  blendIfModalLayerId: string | null;
+  hasCopiedStyle: boolean;
   cropDraft: CropStraightenDraft | null;
   commandPaletteOpen: boolean;
   newDocModalOpen: boolean;
@@ -180,6 +189,9 @@ export class StudioEngine {
 
   private maskBrushVal: 0 | 128 | 255 = 0;
   private maskBrushSize = 36;
+  private maskBrushHardness = 0.35;
+  private blendIfModalLayerId: string | null = null;
+  private copiedLayerStyle: LayerStylesConfig | null = null;
   private cropDraft: CropStraightenDraft | null = null;
 
   private commandPaletteOpen = false;
@@ -394,6 +406,9 @@ export class StudioEngine {
       polyPoints: this.polyPoints,
       maskBrushVal: this.maskBrushVal,
       maskBrushSize: this.maskBrushSize,
+      maskBrushHardness: this.maskBrushHardness,
+      blendIfModalLayerId: this.blendIfModalLayerId,
+      hasCopiedStyle: this.copiedLayerStyle !== null,
       cropDraft: this.cropDraft ? { ...this.cropDraft } : null,
       commandPaletteOpen: this.commandPaletteOpen,
       newDocModalOpen: this.newDocModalOpen,
@@ -988,6 +1003,26 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
+  public setMaskBrushHardness(hardness: number): void {
+    this.maskBrushHardness = Math.max(0, Math.min(1, hardness));
+    this.emitUiChange();
+  }
+
+  public openBlendIfModal(layerId: string | null): void {
+    this.blendIfModalLayerId = layerId && this.doc.layersById[layerId] ? layerId : null;
+    this.emitUiChange();
+  }
+
+  public setLayerBlendIf(
+    layerId: string,
+    blendIf: BlendIfConfig | undefined,
+    recordHistory = false
+  ): void {
+    const existing = this.doc.layersById[layerId];
+    if (!existing || existing.locks.all) return;
+    this.updateLayer(layerId, { blendIf }, recordHistory, `Updated Blend If on ${existing.name}`);
+  }
+
   public setActiveLayer(layerId: string): void {
     if (this.doc.layersById[layerId]) {
       this.activeLayerId = layerId;
@@ -1193,10 +1228,23 @@ export class StudioEngine {
     this.commitDoc(`Added ${created.name}`, (draft) => {
       draft.layersById[created.id] = created;
       if (created.kind === 'group') draft.childOrderByGroup[created.id] = [];
-      draft.rootOrder.push(created.id);
+      const active = this.activeLayerId ? draft.layersById[this.activeLayerId] : null;
+      if (active && active.kind === 'group' && created.kind !== 'group') {
+        created.parentId = active.id;
+        draft.childOrderByGroup[active.id] = [...(draft.childOrderByGroup[active.id] ?? []), created.id];
+      } else if (active && active.parentId && draft.layersById[active.parentId]) {
+        created.parentId = active.parentId;
+        const sibs = [...(draft.childOrderByGroup[active.parentId] ?? [])];
+        const idx = sibs.indexOf(active.id);
+        if (idx >= 0) sibs.splice(idx + 1, 0, created.id);
+        else sibs.push(created.id);
+        draft.childOrderByGroup[active.parentId] = sibs;
+      } else {
+        draft.rootOrder.push(created.id);
+      }
     });
     this.activeLayerId = created.id;
-    this.statusMessage = `Added "${created.name}" on top of your stack!`;
+    this.statusMessage = `Added "${created.name}" to your layer stack!`;
     this.emitUiChange();
   }
 
@@ -1208,7 +1256,21 @@ export class StudioEngine {
   ): void {
     const existing = this.doc.layersById[layerId];
     if (!existing) return;
-    if (isLayerLocked(existing) && patch.locks === undefined && patch.visible === undefined) return;
+    const isMetaOnly =
+      patch.locks !== undefined ||
+      patch.visible !== undefined ||
+      patch.collapsed !== undefined ||
+      patch.colorTag !== undefined ||
+      patch.name !== undefined;
+    if (existing.locks.all && !isMetaOnly) return;
+    if (patch.transform !== undefined && isPositionLocked(existing) && !isMetaOnly) return;
+    if (
+      (patch.mask !== undefined || patch.styles !== undefined || patch.fill !== undefined || patch.vector !== undefined || patch.text !== undefined) &&
+      isPixelsLocked(existing) &&
+      !isMetaOnly
+    ) {
+      return;
+    }
 
     if (recordHistory) {
       this.commitDoc(label, (draft) => {
@@ -1261,26 +1323,262 @@ export class StudioEngine {
     });
   }
 
-  public reorderRootLayer(layerId: string, direction: 'up' | 'down'): void {
-    const idx = this.doc.rootOrder.indexOf(layerId);
-    if (idx < 0) return;
-    const swapIdx = direction === 'up' ? idx + 1 : idx - 1;
-    if (swapIdx < 0 || swapIdx >= this.doc.rootOrder.length) return;
-    this.commitDoc(`Moved Layer ${direction === 'up' ? 'Up' : 'Down'}`, (draft) => {
-      const order = [...draft.rootOrder];
-      [order[idx], order[swapIdx]] = [order[swapIdx], order[idx]];
-      draft.rootOrder = order;
+  public toggleLayerLockFlag(layerId: string, flag: keyof LayerLockFlags): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer) return;
+    const nextVal = !layer.locks[flag];
+    const flagLabel: Record<keyof LayerLockFlags, string> = {
+      transparent: 'Transparent Pixels Lock',
+      pixels: 'Image Pixels Lock',
+      position: 'Position Lock',
+      all: 'Lock All',
+    };
+    this.commitDoc(
+      `${nextVal ? 'Enabled' : 'Disabled'} ${flagLabel[flag]} on ${layer.name}`,
+      (draft) => {
+        const l = draft.layersById[layerId];
+        if (flag === 'all') {
+          l.locks = {
+            transparent: nextVal,
+            pixels: nextVal,
+            position: nextVal,
+            all: nextVal,
+          };
+        } else {
+          l.locks = {
+            ...l.locks,
+            [flag]: nextVal,
+            all: nextVal ? l.locks.all : false,
+          };
+        }
+      }
+    );
+  }
+
+  public setLayerColorTag(layerId: string, colorTag: LayerColorTag): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer) return;
+    this.commitDoc(`Tagged ${layer.name}`, (draft) => {
+      draft.layersById[layerId].colorTag = colorTag;
     });
   }
 
-  public duplicateLayer(layerId: string): void {
-    const src = this.doc.layersById[layerId];
-    if (!src) return;
+  public renameLayer(layerId: string, nextName: string): void {
+    const layer = this.doc.layersById[layerId];
+    const trimmed = nextName.trim();
+    if (!layer || !trimmed || trimmed === layer.name) return;
+    this.commitDoc(`Renamed layer to "${trimmed}"`, (draft) => {
+      draft.layersById[layerId].name = trimmed;
+    });
+  }
+
+  public toggleGroupCollapsed(groupId: string): void {
+    const group = this.doc.layersById[groupId];
+    if (!group || group.kind !== 'group') return;
+    this.doc = {
+      ...this.doc,
+      layersById: {
+        ...this.doc.layersById,
+        [groupId]: { ...group, collapsed: !group.collapsed },
+      },
+    };
+    this.emitUiChange();
+  }
+
+  private isDescendantOf(candidateId: string, ancestorId: string): boolean {
+    let cur = this.doc.layersById[candidateId];
+    while (cur && cur.parentId) {
+      if (cur.parentId === ancestorId) return true;
+      cur = this.doc.layersById[cur.parentId];
+    }
+    return false;
+  }
+
+  public moveLayerTo(layerId: string, targetParentId: string | null, targetIndex?: number): void {
+    const node = this.doc.layersById[layerId];
+    if (!node) return;
+    if (targetParentId === layerId) return;
+    if (targetParentId && this.isDescendantOf(targetParentId, layerId)) return;
+    if (targetParentId && this.doc.layersById[targetParentId]?.kind !== 'group') return;
+
+    this.commitDoc(`Moved ${node.name}`, (draft) => {
+      const moving = draft.layersById[layerId];
+      const oldParent = moving.parentId;
+      if (oldParent && draft.childOrderByGroup[oldParent]) {
+        draft.childOrderByGroup[oldParent] = draft.childOrderByGroup[oldParent].filter((id) => id !== layerId);
+      } else {
+        draft.rootOrder = draft.rootOrder.filter((id) => id !== layerId);
+      }
+
+      moving.parentId = targetParentId;
+      const list = targetParentId
+        ? [...(draft.childOrderByGroup[targetParentId] ?? [])]
+        : [...draft.rootOrder];
+      const clampedIdx =
+        targetIndex === undefined
+          ? list.length
+          : Math.max(0, Math.min(list.length, targetIndex));
+      list.splice(clampedIdx, 0, layerId);
+
+      if (clampedIdx === 0 && moving.clippingMask) {
+        moving.clippingMask = false;
+      }
+
+      if (targetParentId) {
+        draft.childOrderByGroup[targetParentId] = list;
+        if (draft.layersById[targetParentId]) {
+          draft.layersById[targetParentId].collapsed = false;
+        }
+      } else {
+        draft.rootOrder = list;
+      }
+    });
+    this.statusMessage = targetParentId
+      ? `Nested "${node.name}" inside "${this.doc.layersById[targetParentId]?.name ?? 'Folder'}"!`
+      : `Moved "${node.name}" in the layer stack.`;
+    this.emitUiChange();
+  }
+
+  public unnestLayer(layerId: string): void {
+    const node = this.doc.layersById[layerId];
+    if (!node || !node.parentId) return;
+    const parent = this.doc.layersById[node.parentId];
+    if (!parent) return;
+    const grandParentId = parent.parentId;
+    const grandList = grandParentId
+      ? this.doc.childOrderByGroup[grandParentId] ?? []
+      : this.doc.rootOrder;
+    const pIdx = grandList.indexOf(parent.id);
+    this.moveLayerTo(layerId, grandParentId, pIdx >= 0 ? pIdx + 1 : undefined);
+  }
+
+  public groupLayer(layerId: string): void {
+    const node = this.doc.layersById[layerId];
+    if (!node) return;
+    const groupId = makeStudioId('grp');
+    const groupNode: StudioLayerNode = {
+      id: groupId,
+      parentId: node.parentId,
+      name: `${node.name} Folder`,
+      kind: 'group',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'purple',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'pass-through',
+      clippingMask: false,
+      transform: createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      collapsed: false,
+    };
+
+    this.commitDoc(`Grouped ${node.name}`, (draft) => {
+      const parentId = draft.layersById[layerId].parentId;
+      const list = parentId ? [...(draft.childOrderByGroup[parentId] ?? [])] : [...draft.rootOrder];
+      const idx = list.indexOf(layerId);
+      if (idx >= 0) list.splice(idx, 1, groupId);
+      else list.push(groupId);
+
+      if (parentId) draft.childOrderByGroup[parentId] = list;
+      else draft.rootOrder = list;
+
+      draft.layersById[groupId] = groupNode;
+      draft.layersById[layerId].parentId = groupId;
+      draft.layersById[layerId].clippingMask = false;
+      draft.childOrderByGroup[groupId] = [layerId];
+    });
+    this.activeLayerId = groupId;
+    this.statusMessage = `Wrapped "${node.name}" into a new Layer Folder!`;
+    this.emitUiChange();
+  }
+
+  public ungroupLayer(groupId: string): void {
+    const group = this.doc.layersById[groupId];
+    if (!group || group.kind !== 'group') return;
+    const children = this.doc.childOrderByGroup[groupId] ?? [];
+    this.commitDoc(`Ungrouped ${group.name}`, (draft) => {
+      const parentId = draft.layersById[groupId].parentId;
+      const list = parentId ? [...(draft.childOrderByGroup[parentId] ?? [])] : [...draft.rootOrder];
+      const idx = list.indexOf(groupId);
+      const kids = draft.childOrderByGroup[groupId] ?? [];
+      for (const kid of kids) {
+        if (draft.layersById[kid]) draft.layersById[kid].parentId = parentId;
+      }
+      if (idx >= 0) list.splice(idx, 1, ...kids);
+      if (parentId) draft.childOrderByGroup[parentId] = list;
+      else draft.rootOrder = list;
+      delete draft.childOrderByGroup[groupId];
+      delete draft.layersById[groupId];
+    });
+    this.activeLayerId = children[children.length - 1] ?? this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
+    this.statusMessage = `Ungrouped "${group.name}" — all layers kept safely in order!`;
+    this.emitUiChange();
+  }
+
+  public toggleClippingMask(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all) return;
+    const list = layer.parentId
+      ? this.doc.childOrderByGroup[layer.parentId] ?? []
+      : this.doc.rootOrder;
+    const idx = list.indexOf(layerId);
+    if (!layer.clippingMask && idx <= 0) {
+      this.statusMessage = 'Put another layer underneath first so this layer has a shape to clip into!';
+      this.emitUiChange();
+      return;
+    }
+    const next = !layer.clippingMask;
+    this.commitDoc(
+      next ? `Clipped ${layer.name} to Layer Below` : `Released Clipping Mask on ${layer.name}`,
+      (draft) => {
+        draft.layersById[layerId].clippingMask = next;
+      }
+    );
+    this.statusMessage = next
+      ? `Clipped "${layer.name}" to the shape of the layer right below it!`
+      : `Released clipping mask on "${layer.name}".`;
+    this.emitUiChange();
+  }
+
+  public reorderRootLayer(layerId: string, direction: 'up' | 'down'): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer) return;
+    const parentId = layer.parentId;
+    const currentOrder = parentId ? this.doc.childOrderByGroup[parentId] ?? [] : this.doc.rootOrder;
+    const idx = currentOrder.indexOf(layerId);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx + 1 : idx - 1;
+    if (swapIdx < 0 || swapIdx >= currentOrder.length) return;
+    this.commitDoc(`Moved Layer ${direction === 'up' ? 'Up' : 'Down'}`, (draft) => {
+      const order = parentId
+        ? [...(draft.childOrderByGroup[parentId] ?? [])]
+        : [...draft.rootOrder];
+      [order[idx], order[swapIdx]] = [order[swapIdx], order[idx]];
+      if (order[0] && draft.layersById[order[0]]?.clippingMask) {
+        draft.layersById[order[0]].clippingMask = false;
+      }
+      if (parentId) draft.childOrderByGroup[parentId] = order;
+      else draft.rootOrder = order;
+    });
+  }
+
+  private cloneLayerTree(
+    srcId: string,
+    targetParentId: string | null,
+    draft: StudioDocument,
+    isRootClone: boolean
+  ): string {
+    const src = this.doc.layersById[srcId];
     const copy: StudioLayerNode = JSON.parse(JSON.stringify(src));
     copy.id = makeStudioId(src.kind);
-    copy.name = `${src.name} Copy`;
-    copy.transform.x += 18;
-    copy.transform.y += 18;
+    copy.parentId = targetParentId;
+    copy.name = isRootClone ? `${src.name} Copy` : src.name;
+    if (isRootClone && src.kind !== 'group') {
+      copy.transform.x += 18;
+      copy.transform.y += 18;
+    }
     if (src.tileLayerId) {
       copy.tileLayerId = this.tileStore.cloneLayer(src.tileLayerId, makeStudioId('tiles'));
     }
@@ -1290,27 +1588,123 @@ export class StudioEngine {
         tileLayerId: this.tileStore.cloneLayer(src.mask.tileLayerId, makeStudioId('mask')),
       };
     }
+    draft.layersById[copy.id] = copy;
+    if (src.kind === 'group') {
+      const kids = this.doc.childOrderByGroup[srcId] ?? [];
+      draft.childOrderByGroup[copy.id] = kids.map((kid) =>
+        this.cloneLayerTree(kid, copy.id, draft, false)
+      );
+    }
+    return copy.id;
+  }
+
+  public duplicateLayer(layerId: string): void {
+    const src = this.doc.layersById[layerId];
+    if (!src) return;
+    let newId = '';
     this.commitDoc(`Duplicated ${src.name}`, (draft) => {
-      draft.layersById[copy.id] = copy;
-      draft.rootOrder.push(copy.id);
+      newId = this.cloneLayerTree(layerId, src.parentId, draft, true);
+      const list = src.parentId
+        ? [...(draft.childOrderByGroup[src.parentId] ?? [])]
+        : [...draft.rootOrder];
+      const idx = list.indexOf(layerId);
+      if (idx >= 0) list.splice(idx + 1, 0, newId);
+      else list.push(newId);
+      if (src.parentId) draft.childOrderByGroup[src.parentId] = list;
+      else draft.rootOrder = list;
     });
-    this.activeLayerId = copy.id;
+    this.activeLayerId = newId;
     this.emitUiChange();
   }
 
+  private collectSubtreeIds(rootId: string): string[] {
+    const out = [rootId];
+    const kids = this.doc.childOrderByGroup[rootId] ?? [];
+    for (const k of kids) {
+      out.push(...this.collectSubtreeIds(k));
+    }
+    return out;
+  }
+
   public deleteLayer(layerId: string): void {
-    if (this.doc.rootOrder.length <= 1) return;
     const target = this.doc.layersById[layerId];
     if (!target) return;
+    const toRemove = new Set(this.collectSubtreeIds(layerId));
+    const totalLayers = Object.keys(this.doc.layersById).length;
+    if (totalLayers - toRemove.size < 1) return;
+
     this.commitDoc(`Deleted ${target.name}`, (draft) => {
-      delete draft.layersById[layerId];
-      draft.rootOrder = draft.rootOrder.filter((id) => id !== layerId);
-      delete draft.childOrderByGroup[layerId];
+      const parentId = target.parentId;
+      if (parentId && draft.childOrderByGroup[parentId]) {
+        draft.childOrderByGroup[parentId] = draft.childOrderByGroup[parentId].filter(
+          (id) => id !== layerId
+        );
+      } else {
+        draft.rootOrder = draft.rootOrder.filter((id) => id !== layerId);
+      }
+      for (const remId of toRemove) {
+        delete draft.layersById[remId];
+        delete draft.childOrderByGroup[remId];
+      }
     });
-    this.compositor.invalidateLayer(layerId);
-    if (this.activeLayerId === layerId) {
-      this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
+    for (const remId of toRemove) this.compositor.invalidateLayer(remId);
+    if (this.activeLayerId && toRemove.has(this.activeLayerId)) {
+      const flat = flattenLayerIdsBottomToTop(this.doc);
+      this.activeLayerId = flat[flat.length - 1] ?? this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
     }
+    this.emitUiChange();
+  }
+
+  // --- Live Layer Styles (fx) CRUD, Copy/Paste & Presets ---
+
+  public updateLayerStyles(
+    layerId: string,
+    styles: LayerStylesConfig,
+    recordHistory = false,
+    label = 'Edited Layer Effects (fx)'
+  ): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    this.updateLayer(layerId, { styles }, recordHistory, label);
+  }
+
+  public copyLayerStyle(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer) return;
+    this.copiedLayerStyle = JSON.parse(JSON.stringify(layer.styles)) as LayerStylesConfig;
+    this.statusMessage = `Copied Layer Effects (fx) from "${layer.name}"! Select any layer and click Paste fx.`;
+    this.emitUiChange();
+  }
+
+  public pasteLayerStyle(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || !this.copiedLayerStyle || layer.locks.all || isPixelsLocked(layer)) return;
+    const cloned = JSON.parse(JSON.stringify(this.copiedLayerStyle)) as LayerStylesConfig;
+    this.updateLayer(layerId, { styles: cloned }, true, `Pasted Effects (fx) onto ${layer.name}`);
+    this.statusMessage = `Pasted Layer Effects (fx) onto "${layer.name}"!`;
+    this.emitUiChange();
+  }
+
+  public clearLayerStyles(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    this.updateLayer(layerId, { styles: createDefaultStyles() }, true, `Cleared Effects (fx) on ${layer.name}`);
+    this.statusMessage = `Cleared all Layer Effects (fx) from "${layer.name}".`;
+    this.emitUiChange();
+  }
+
+  public applyLayerStylePreset(layerId: string, presetId: string): void {
+    const layer = this.doc.layersById[layerId];
+    const preset = LAYER_STYLE_PRESETS.find((p) => p.id === presetId);
+    if (!layer || !preset || layer.locks.all || isPixelsLocked(layer)) return;
+    const patch: Partial<StudioLayerNode> = {
+      styles: JSON.parse(JSON.stringify(preset.styles)) as LayerStylesConfig,
+    };
+    if (preset.fillOpacity !== undefined) {
+      patch.fillOpacity = preset.fillOpacity;
+    }
+    this.updateLayer(layerId, patch, true, `Applied "${preset.label}" fx to ${layer.name}`);
+    this.statusMessage = `Applied "${preset.label}" effect to "${layer.name}"!`;
     this.emitUiChange();
   }
 
@@ -1391,70 +1785,140 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
-  public invertActiveMask(): void {
-    const layer = this.getActiveLayer();
-    if (!layer || isLayerLocked(layer)) return;
-    if (!layer.mask?.tileLayerId) {
-      this.ensureMaskTileLayer(layer);
-    }
-    const freshLayer = this.doc.layersById[layer.id];
-    const maskId = freshLayer.mask?.tileLayerId;
-    if (!maskId) return;
+  public addLayerMask(layerId: string, mode: 'reveal' | 'hide' = 'reveal'): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    const maskTileId = makeStudioId('mask');
+    const v = mode === 'reveal' ? 255 : 0;
+    this.tileStore.fillSolidLayer(maskTileId, this.doc.width, this.doc.height, [v, v, v, 255]);
+    this.commitDoc(`Added ${mode === 'reveal' ? 'Reveal' : 'Hide'} Mask to ${layer.name}`, (draft) => {
+      draft.layersById[layerId].mask = {
+        enabled: true,
+        linked: true,
+        inverted: false,
+        density: 100,
+        featherPx: 0,
+        offsetX: 0,
+        offsetY: 0,
+        tileLayerId: maskTileId,
+        vectorPreset: draft.layersById[layerId].mask?.vectorPreset ?? 'none',
+      };
+    });
+    this.compositor.invalidateLayer(layerId);
+    this.statusMessage =
+      mode === 'reveal'
+        ? `Added Hide/Reveal Mask to "${layer.name}" — paint with Hide Brush to fade parts out!`
+        : `Added Hide-All Mask to "${layer.name}" — paint with Bring Back to reveal areas!`;
+    this.emitUiChange();
+  }
 
-    this.tileStore.beginStroke(maskId);
-    const tiles = this.tileStore.getLayerTiles(maskId);
-    for (const t of tiles) {
-      const writable = this.tileStore.ensureWritableTile(maskId, t.tx, t.ty);
-      const d = writable.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const inv = 255 - d[i];
-        d[i] = inv;
-        d[i + 1] = inv;
-        d[i + 2] = inv;
-        d[i + 3] = 255;
+  public removeLayerMask(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || !layer.mask || layer.locks.all || isPixelsLocked(layer)) return;
+    this.commitDoc(`Removed Mask from ${layer.name}`, (draft) => {
+      draft.layersById[layerId].mask = undefined;
+    });
+    this.compositor.invalidateLayer(layerId);
+    this.statusMessage = `Removed mask from "${layer.name}".`;
+    this.emitUiChange();
+  }
+
+  public toggleLayerMaskEnabled(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer?.mask || layer.locks.all) return;
+    const nextEnabled = !layer.mask.enabled;
+    this.commitDoc(
+      nextEnabled ? `Enabled Mask on ${layer.name}` : `Disabled Mask on ${layer.name}`,
+      (draft) => {
+        if (draft.layersById[layerId].mask) {
+          draft.layersById[layerId].mask!.enabled = nextEnabled;
+        }
       }
+    );
+    this.compositor.invalidateLayer(layerId);
+    this.statusMessage = nextEnabled
+      ? `Re-enabled mask on "${layer.name}".`
+      : `Temporarily disabled mask on "${layer.name}" (Shift-click mask thumb anytime to toggle!).`;
+    this.emitUiChange();
+  }
+
+  public toggleLayerMaskLinked(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer?.mask || layer.locks.all) return;
+    const nextLinked = !layer.mask.linked;
+    this.commitDoc(
+      nextLinked ? `Linked Mask to ${layer.name}` : `Unlinked Mask from ${layer.name}`,
+      (draft) => {
+        if (draft.layersById[layerId].mask) {
+          draft.layersById[layerId].mask!.linked = nextLinked;
+        }
+      }
+    );
+    this.statusMessage = nextLinked
+      ? `Mask linked — moving "${layer.name}" now moves its mask together.`
+      : `Mask unlinked — move "${layer.name}" to slide your photo behind the stationary mask window!`;
+    this.emitUiChange();
+  }
+
+  public setLayerMaskDensity(layerId: string, density: number, recordHistory = false): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer?.mask || layer.locks.all || isPixelsLocked(layer)) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(density)));
+    this.updateLayer(
+      layerId,
+      { mask: { ...layer.mask, density: clamped } },
+      recordHistory,
+      `Set Mask Density (${clamped}%)`
+    );
+  }
+
+  public setLayerMaskFeather(layerId: string, featherPx: number, recordHistory = false): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer?.mask || layer.locks.all || isPixelsLocked(layer)) return;
+    const clamped = Math.max(0, Math.min(64, Math.round(featherPx)));
+    this.updateLayer(
+      layerId,
+      { mask: { ...layer.mask, featherPx: clamped } },
+      recordHistory,
+      `Set Live Mask Feather (${clamped}px)`
+    );
+  }
+
+  public invertLayerMask(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    if (!layer.mask) {
+      this.addLayerMask(layerId, 'hide');
+      return;
     }
-    const diffs = this.tileStore.endStroke();
-    this.commitDoc(`Flipped Mask on ${layer.name}`, (draft) => {
-      draft.layersById[layer.id].mask = { ...freshLayer.mask!, enabled: true };
-    }, diffs);
-    this.compositor.invalidateLayer(layer.id);
+    const nextInv = !layer.mask.inverted;
+    this.commitDoc(`Inverted Mask on ${layer.name}`, (draft) => {
+      if (draft.layersById[layerId].mask) {
+        draft.layersById[layerId].mask!.inverted = nextInv;
+        draft.layersById[layerId].mask!.enabled = true;
+      }
+    });
+    this.compositor.invalidateLayer(layerId);
     this.statusMessage = `Flipped the Hide/Reveal mask on "${layer.name}"!`;
     this.emitUiChange();
   }
 
+  public invertActiveMask(): void {
+    const layer = this.getActiveLayer();
+    if (!layer) return;
+    this.invertLayerMask(layer.id);
+  }
+
   public featherActiveMask(radiusPx = 6): void {
     const layer = this.getActiveLayer();
-    if (!layer?.mask?.tileLayerId || isLayerLocked(layer)) return;
-    const maskId = layer.mask.tileLayerId;
-    const bmp = this.tileStore.extractRegion(maskId, 0, 0, this.doc.width, this.doc.height, [255, 255, 255, 255]);
-    const w = this.doc.width;
-    const h = this.doc.height;
-    const src = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) src[i] = bmp.data[i * 4];
-    // 2 passes of O(N) sliding-window box filter = smooth Gaussian feather
-    const pass1 = boxFilterFloat(src, w, h, radiusPx);
-    const pass2 = boxFilterFloat(pass1, w, h, radiusPx);
-    const nextRgba = new Uint8ClampedArray(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      const v = Math.max(0, Math.min(255, Math.round(pass2[i])));
-      nextRgba[i * 4] = v;
-      nextRgba[i * 4 + 1] = v;
-      nextRgba[i * 4 + 2] = v;
-      nextRgba[i * 4 + 3] = 255;
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    if (!layer.mask?.tileLayerId) {
+      this.ensureMaskTileLayer(layer);
     }
-
-    const newMaskId = makeStudioId('mask');
-    this.tileStore.importBitmap(newMaskId, w, h, nextRgba, true);
-    this.commitDoc(`Softened Mask Edge (${radiusPx}px)`, (draft) => {
-      const target = draft.layersById[layer.id];
-      if (target.mask) {
-        target.mask.tileLayerId = newMaskId;
-        target.mask.featherPx = radiusPx;
-      }
-    });
-    this.compositor.invalidateLayer(layer.id);
-    this.statusMessage = `Softened mask edges by ${radiusPx}px!`;
+    const fresh = this.doc.layersById[layer.id];
+    if (!fresh?.mask) return;
+    this.setLayerMaskFeather(layer.id, radiusPx, true);
+    this.statusMessage = `Live Mask Feather set to ${radiusPx}px (100% non-destructive — change or reset anytime!).`;
     this.emitUiChange();
   }
 
@@ -1485,16 +1949,23 @@ export class StudioEngine {
 
   public moveActiveLayerImperative(x: number, y: number): void {
     const layer = this.getActiveLayer();
-    if (!layer || isLayerLocked(layer)) return;
+    if (!layer || isPositionLocked(layer)) return;
+    const dx = x - layer.transform.x;
+    const dy = y - layer.transform.y;
     layer.transform.x = x;
     layer.transform.y = y;
+    // Linked masks move along with the layer; unlinked masks remain pinned in document space!
+    if (layer.mask?.linked) {
+      layer.mask.offsetX = (layer.mask.offsetX ?? 0) + dx;
+      layer.mask.offsetY = (layer.mask.offsetY ?? 0) + dy;
+    }
     this.compositor.invalidateLayer(layer.id);
     this.requestRender(true);
   }
 
   public moveWarpPinImperative(pinIdx: number, normX: number, normY: number): void {
     const layer = this.getActiveLayer();
-    if (!layer || isLayerLocked(layer) || !layer.transform.warpPoints) return;
+    if (!layer || isPositionLocked(layer) || !layer.transform.warpPoints) return;
     layer.transform.warpMode = 'perspective';
     layer.transform.warpPoints[pinIdx] = { x: normX, y: normY };
     this.compositor.invalidateLayer(layer.id);
@@ -1513,7 +1984,7 @@ export class StudioEngine {
 
   public beginMaskStroke(): { layerId: string; maskTileId: string } | null {
     const layer = this.getActiveLayer();
-    if (!layer || isLayerLocked(layer)) return null;
+    if (!layer || isPixelsLocked(layer)) return null;
     this.dragStartDoc = deepCloneDoc(this.doc);
     const maskTileId = this.ensureMaskTileLayer(layer);
     this.tileStore.beginStroke(maskTileId);
@@ -1528,20 +1999,23 @@ export class StudioEngine {
     x1: number,
     y1: number
   ): void {
+    const layer = this.doc.layersById[layerId];
+    const ox = layer?.mask?.offsetX ?? 0;
+    const oy = layer?.mask?.offsetY ?? 0;
     const v = this.maskBrushVal;
     this.tileStore.paintStrokeSegment(
       maskTileId,
-      x0,
-      y0,
-      x1,
-      y1,
+      x0 - ox,
+      y0 - oy,
+      x1 - ox,
+      y1 - oy,
       this.maskBrushSize / 2,
       [v, v, v, 255],
       {
         mode: 'mask-value',
-        hardness: 0.72,
+        hardness: this.maskBrushHardness,
         opacity: 1,
-        spacing: 0.22,
+        spacing: 0.18,
         docWidth: this.doc.width,
         docHeight: this.doc.height,
         defaultTileFill: [255, 255, 255, 255],
@@ -2045,6 +2519,44 @@ export class StudioEngine {
       case 'layer.add-raster':
         this.addLayerKind('raster');
         return;
+      case 'layer.add-group':
+        this.addLayerKind('group');
+        return;
+      case 'layer.toggle-clip': {
+        const active = this.getActiveLayer();
+        if (active) this.toggleClippingMask(active.id);
+        return;
+      }
+      case 'layer.blend-if': {
+        const active = this.getActiveLayer();
+        if (active) this.openBlendIfModal(active.id);
+        return;
+      }
+      case 'layer.copy-style': {
+        const active = this.getActiveLayer();
+        if (active) this.copyLayerStyle(active.id);
+        return;
+      }
+      case 'layer.paste-style': {
+        const active = this.getActiveLayer();
+        if (active) this.pasteLayerStyle(active.id);
+        return;
+      }
+      case 'layer.clear-style': {
+        const active = this.getActiveLayer();
+        if (active) this.clearLayerStyles(active.id);
+        return;
+      }
+      case 'mask.add-reveal': {
+        const active = this.getActiveLayer();
+        if (active) this.addLayerMask(active.id, 'reveal');
+        return;
+      }
+      case 'mask.toggle-enabled': {
+        const active = this.getActiveLayer();
+        if (active) this.toggleLayerMaskEnabled(active.id);
+        return;
+      }
       case 'layer.flatten':
         this.flattenLayers();
         return;

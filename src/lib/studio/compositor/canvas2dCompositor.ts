@@ -6,6 +6,7 @@ import { AssetStore, TileStore } from '../tileStore';
 import {
   BLEND_MODE_META,
   flattenLayerIdsBottomToTop,
+  isBlendIfActive,
   TILE_SIZE,
   type AdjustmentConfig,
   type BlendMode27,
@@ -13,14 +14,16 @@ import {
   type StudioLayerNode,
   type VectorMaskPreset,
 } from '../types';
+import { blendChannel27, compositeRgbaBuffers } from './blendShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
+import { applyLayerStylesCpu, featherAlphaBuffer, hasActiveLayerStyles } from './layerStyleShaders';
 
 function clamp255(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
 
 function parseHexColor(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '').trim();
+  const clean = (hex || '#FFFFFF').replace('#', '').trim();
   if (clean.length === 3) {
     return [
       parseInt(clean[0] + clean[0], 16) || 0,
@@ -39,63 +42,15 @@ function parseHexColor(hex: string): [number, number, number] {
 }
 
 export function blendChannelMath(mode: BlendMode27, dst: number, src: number): number {
-  // Inputs & outputs in 0..1
-  switch (mode) {
-    case 'multiply':
-      return dst * src;
-    case 'screen':
-      return 1 - (1 - dst) * (1 - src);
-    case 'darken':
-      return Math.min(dst, src);
-    case 'lighten':
-      return Math.max(dst, src);
-    case 'overlay':
-      return dst < 0.5 ? 2 * dst * src : 1 - 2 * (1 - dst) * (1 - src);
-    case 'hard-light':
-      return src < 0.5 ? 2 * dst * src : 1 - 2 * (1 - dst) * (1 - src);
-    case 'soft-light':
-      return src < 0.5
-        ? dst - (1 - 2 * src) * dst * (1 - dst)
-        : dst + (2 * src - 1) * (Math.sqrt(Math.max(0, dst)) - dst);
-    case 'color-dodge':
-      return src >= 0.999 ? 1 : Math.min(1, dst / (1 - src));
-    case 'color-burn':
-      return src <= 0.001 ? 0 : Math.max(0, 1 - (1 - dst) / src);
-    case 'linear-burn':
-      return Math.max(0, dst + src - 1);
-    case 'linear-dodge':
-      return Math.min(1, dst + src);
-    case 'vivid-light':
-      return src < 0.5
-        ? src <= 0.001
-          ? 0
-          : Math.max(0, 1 - (1 - dst) / (2 * src))
-        : src >= 0.999
-          ? 1
-          : Math.min(1, dst / (2 * (1 - src)));
-    case 'linear-light':
-      return Math.max(0, Math.min(1, dst + 2 * src - 1));
-    case 'pin-light':
-      return src < 0.5 ? Math.min(dst, 2 * src) : Math.max(dst, 2 * src - 1);
-    case 'hard-mix':
-      return dst + src >= 1 ? 1 : 0;
-    case 'difference':
-      return Math.abs(dst - src);
-    case 'exclusion':
-      return dst + src - 2 * dst * src;
-    case 'subtract':
-      return Math.max(0, dst - src);
-    case 'divide':
-      return src <= 0.001 ? 1 : Math.min(1, dst / src);
-    default:
-      return src;
-  }
+  return blendChannel27(mode, dst, src);
 }
 
 export function applyBasicAdjustmentToPixels(
   data: Uint8ClampedArray,
   adj: Extract<AdjustmentConfig, { type: 'basic-glow' }>,
-  opacity01: number
+  opacity01: number,
+  maskAlpha?: Float32Array | null,
+  clipAlpha?: Float32Array | null
 ): void {
   const bScale = (adj.brightness ?? 100) / 100;
   const cScale = (adj.contrast ?? 100) / 100;
@@ -104,7 +59,6 @@ export function applyBasicAdjustmentToPixels(
   const cosH = Math.cos(hueRad);
   const sinH = Math.sin(hueRad);
 
-  // Hue rotation matrix in RGB space (exact standard luminance-preserving approximation)
   const h00 = 0.213 + cosH * 0.787 - sinH * 0.213;
   const h01 = 0.715 - cosH * 0.715 - sinH * 0.715;
   const h02 = 0.072 - cosH * 0.072 + sinH * 0.928;
@@ -116,10 +70,15 @@ export function applyBasicAdjustmentToPixels(
   const h22 = 0.072 + cosH * 0.928 + sinH * 0.072;
 
   const hasHue = Math.abs(adj.hue ?? 0) > 0.01;
-  const invOp = 1 - opacity01;
 
-  for (let i = 0; i < data.length; i += 4) {
+  for (let p = 0, i = 0; i < data.length; p++, i += 4) {
     if (data[i + 3] === 0) continue;
+    let effOp = opacity01;
+    if (maskAlpha) effOp *= maskAlpha[p];
+    if (clipAlpha) effOp *= clipAlpha[p];
+    if (effOp <= 0.0001) continue;
+    const invOp = 1 - effOp;
+
     const or = data[i];
     const og = data[i + 1];
     const ob = data[i + 2];
@@ -146,15 +105,378 @@ export function applyBasicAdjustmentToPixels(
       b = nb;
     }
 
-    data[i] = clamp255((r * 255) * opacity01 + or * invOp);
-    data[i + 1] = clamp255((g * 255) * opacity01 + og * invOp);
-    data[i + 2] = clamp255((b * 255) * opacity01 + ob * invOp);
+    data[i] = clamp255(r * 255 * effOp + or * invOp);
+    data[i + 1] = clamp255(g * 255 * effOp + og * invOp);
+    data[i + 2] = clamp255(b * 255 * effOp + ob * invOp);
   }
 }
 
 /**
- * Pure-JS RGBA document compositor used both in headless Node unit tests
- * (`studioCore.test.ts`) and as a deterministic fallback reference.
+ * Computes effective per-pixel mask alpha (0..1) for a layer from TileStore,
+ * including `density`, `inverted`, `offsetX/offsetY`, and live non-destructive `featherPx`.
+ */
+export function evaluateLayerMaskAlpha(
+  layer: StudioLayerNode,
+  tileStore: TileStore,
+  w: number,
+  h: number,
+  scale = 1
+): Float32Array | null {
+  const mask = layer.mask;
+  if (!mask || !mask.enabled || !mask.tileLayerId) return null;
+  const tiles = tileStore.getLayerTiles(mask.tileLayerId);
+  if (tiles.length === 0) return null;
+
+  const docW = Math.max(1, Math.round(w / Math.max(1e-4, scale)));
+  const docH = Math.max(1, Math.round(h / Math.max(1e-4, scale)));
+  const rawBmp = tileStore.extractRegion(mask.tileLayerId, 0, 0, docW, docH, [255, 255, 255, 255]).data;
+
+  const ox = Math.round((mask.offsetX ?? 0) * scale);
+  const oy = Math.round((mask.offsetY ?? 0) * scale);
+  const rawAlpha = new Float32Array(w * h);
+
+  for (let y = 0; y < h; y++) {
+    const sy = Math.round((y - oy) / Math.max(1e-4, scale));
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const sx = Math.round((x - ox) / Math.max(1e-4, scale));
+      if (sx < 0 || sx >= docW || sy < 0 || sy >= docH) {
+        rawAlpha[row + x] = 1;
+      } else {
+        rawAlpha[row + x] = rawBmp[(sy * docW + sx) * 4] / 255;
+      }
+    }
+  }
+
+  const feathered =
+    mask.featherPx > 0
+      ? featherAlphaBuffer(rawAlpha, w, h, Math.max(1, mask.featherPx * scale))
+      : rawAlpha;
+
+  const density01 = Math.max(0, Math.min(1, mask.density / 100));
+  const inv = mask.inverted;
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < out.length; i++) {
+    const m = inv ? 1 - feathered[i] : feathered[i];
+    out[i] = 1 - density01 + density01 * m;
+  }
+  return out;
+}
+
+export function groupHasAdjustmentDescendant(doc: StudioDocument, groupId: string): boolean {
+  const children = doc.childOrderByGroup[groupId] ?? [];
+  for (const cid of children) {
+    const child = doc.layersById[cid];
+    if (!child || !child.visible) continue;
+    if (child.kind === 'adjustment') return true;
+    if (child.kind === 'group' && groupHasAdjustmentDescendant(doc, cid)) return true;
+  }
+  return false;
+}
+
+function renderPureJsLayerBody(
+  layer: StudioLayerNode,
+  w: number,
+  h: number,
+  tileStore: TileStore,
+  assetStore: AssetStore
+): Uint8ClampedArray | null {
+  if (layer.kind === 'raster' && layer.tileLayerId) {
+    const raw = tileStore.extractRegion(layer.tileLayerId, 0, 0, w, h).data;
+    const dx = Math.round(layer.transform.x - w / 2);
+    const dy = Math.round(layer.transform.y - h / 2);
+    if (dx === 0 && dy === 0) return raw;
+    const shifted = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const sy = y - dy;
+      if (sy < 0 || sy >= h) continue;
+      for (let x = 0; x < w; x++) {
+        const sx = x - dx;
+        if (sx < 0 || sx >= w) continue;
+        const si = (sy * w + sx) * 4;
+        const di = (y * w + x) * 4;
+        shifted[di] = raw[si];
+        shifted[di + 1] = raw[si + 1];
+        shifted[di + 2] = raw[si + 2];
+        shifted[di + 3] = raw[si + 3];
+      }
+    }
+    return shifted;
+  }
+
+  if (layer.kind === 'image' && layer.imageAssetId) {
+    const bmp = assetStore.getBitmapAtMip(layer.imageAssetId, 1);
+    if (!bmp) return null;
+    const layerBuf = new Uint8ClampedArray(w * h * 4);
+    const cx = layer.transform.x;
+    const cy = layer.transform.y;
+    const sx = (layer.transform.flipH ? -1 : 1) * (layer.transform.scaleX || 1);
+    const sy = (layer.transform.flipV ? -1 : 1) * (layer.transform.scaleY || 1);
+    const ox = Math.round(cx - (bmp.width * Math.abs(sx)) / 2);
+    const oy = Math.round(cy - (bmp.height * Math.abs(sy)) / 2);
+    const drawW = Math.max(1, Math.round(bmp.width * Math.abs(sx)));
+    const drawH = Math.max(1, Math.round(bmp.height * Math.abs(sy)));
+    const x0 = Math.max(0, ox);
+    const y0 = Math.max(0, oy);
+    const x1 = Math.min(w, ox + drawW);
+    const y1 = Math.min(h, oy + drawH);
+    for (let py = y0; py < y1; py++) {
+      const srcY = Math.min(bmp.height - 1, Math.max(0, Math.floor(((py - oy) / drawH) * bmp.height)));
+      for (let px = x0; px < x1; px++) {
+        const srcX = Math.min(bmp.width - 1, Math.max(0, Math.floor(((px - ox) / drawW) * bmp.width)));
+        const si = (srcY * bmp.width + srcX) * 4;
+        const di = (py * w + px) * 4;
+        layerBuf[di] = bmp.data[si];
+        layerBuf[di + 1] = bmp.data[si + 1];
+        layerBuf[di + 2] = bmp.data[si + 2];
+        layerBuf[di + 3] = bmp.data[si + 3];
+      }
+    }
+    return layerBuf;
+  }
+
+  if (layer.kind === 'fill' && layer.fill) {
+    const layerBuf = new Uint8ClampedArray(w * h * 4);
+    const [r1, g1, b1] = parseHexColor(layer.fill.color1);
+    for (let i = 0; i < layerBuf.length; i += 4) {
+      layerBuf[i] = r1;
+      layerBuf[i + 1] = g1;
+      layerBuf[i + 2] = b1;
+      layerBuf[i + 3] = 255;
+    }
+    return layerBuf;
+  }
+
+  if (layer.kind === 'vector' && layer.vector) {
+    const layerBuf = new Uint8ClampedArray(w * h * 4);
+    const [fr, fg, fb] = parseHexColor(layer.vector.fillColor);
+    const cx = layer.transform.x;
+    const cy = layer.transform.y;
+    const hw = (layer.vector.width * Math.abs(layer.transform.scaleX || 1)) / 2;
+    const hh = (layer.vector.height * Math.abs(layer.transform.scaleY || 1)) / 2;
+    const isCircle = layer.vector.shapeType === 'circle';
+    const x0 = Math.max(0, Math.floor(cx - hw));
+    const x1 = Math.min(w, Math.ceil(cx + hw));
+    const y0 = Math.max(0, Math.floor(cy - hh));
+    const y1 = Math.min(h, Math.ceil(cy + hh));
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        if (isCircle) {
+          const nx = (x + 0.5 - cx) / Math.max(1e-4, hw);
+          const ny = (y + 0.5 - cy) / Math.max(1e-4, hh);
+          if (nx * nx + ny * ny > 1) continue;
+        }
+        const di = (y * w + x) * 4;
+        layerBuf[di] = fr;
+        layerBuf[di + 1] = fg;
+        layerBuf[di + 2] = fb;
+        layerBuf[di + 3] = 255;
+      }
+    }
+    return layerBuf;
+  }
+
+  return null;
+}
+
+function compositeSiblingListPureJs(
+  ids: string[],
+  dst: Uint8ClampedArray,
+  w: number,
+  h: number,
+  doc: StudioDocument,
+  tileStore: TileStore,
+  assetStore: AssetStore
+): void {
+  let clipBaseAlpha: Float32Array | null = null;
+  let clipBaseVisible = false;
+  let hasClipBase = false;
+
+  for (const id of ids) {
+    const layer = doc.layersById[id];
+    if (!layer) continue;
+
+    if (!layer.clippingMask) {
+      hasClipBase = true;
+      if (!layer.visible) {
+        clipBaseVisible = false;
+        clipBaseAlpha = null;
+        continue;
+      }
+    } else {
+      if (!layer.visible) continue;
+      if (hasClipBase && !clipBaseVisible) continue;
+    }
+
+    const activeClip = layer.clippingMask && hasClipBase ? clipBaseAlpha : null;
+    const opacity01 = Math.max(0, Math.min(1, layer.opacity / 100));
+    const fill01 = Math.max(0, Math.min(1, layer.fillOpacity / 100));
+    const hasFx = hasActiveLayerStyles(layer.styles);
+    const activeBlendIf = isBlendIfActive(layer.blendIf) ? layer.blendIf : undefined;
+
+    if (opacity01 <= 0) {
+      if (!layer.clippingMask) {
+        clipBaseVisible = true;
+        clipBaseAlpha = new Float32Array(w * h);
+      }
+      continue;
+    }
+
+    // --- GROUP NODE ---
+    if (layer.kind === 'group') {
+      const children = doc.childOrderByGroup[layer.id] ?? [];
+      const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, 1);
+      const isPassThrough = layer.blendMode === 'pass-through';
+      const needsIsolation =
+        !isPassThrough ||
+        opacity01 < 1 ||
+        fill01 < 1 ||
+        Boolean(maskAlpha) ||
+        hasFx ||
+        Boolean(activeBlendIf) ||
+        Boolean(activeClip);
+
+      if (!needsIsolation) {
+        // True Pass Through: children composite directly onto parent buffer (adjustments affect backdrop!)
+        compositeSiblingListPureJs(children, dst, w, h, doc, tileStore, assetStore);
+        if (!layer.clippingMask) {
+          // Record full-coverage fallback or group alpha if clipped to a pass-through group
+          const groupTmp = new Uint8ClampedArray(w * h * 4);
+          compositeSiblingListPureJs(children, groupTmp, w, h, doc, tileStore, assetStore);
+          const ga = new Float32Array(w * h);
+          for (let p = 0; p < ga.length; p++) ga[p] = groupTmp[p * 4 + 3] / 255;
+          clipBaseAlpha = ga;
+          clipBaseVisible = true;
+        }
+        continue;
+      }
+
+      if (isPassThrough && groupHasAdjustmentDescendant(doc, layer.id)) {
+        // Pass Through with opacity/mask + adjustment inside: clone backdrop, apply children, blend back
+        const scratch = new Uint8ClampedArray(dst);
+        compositeSiblingListPureJs(children, scratch, w, h, doc, tileStore, assetStore);
+        if (maskAlpha) {
+          for (let p = 0; p < maskAlpha.length; p++) {
+            scratch[p * 4 + 3] = clamp255(scratch[p * 4 + 3] * maskAlpha[p]);
+          }
+        }
+        compositeRgbaBuffers({
+          dst,
+          src: scratch,
+          width: w,
+          height: h,
+          opacity01,
+          blendMode: 'normal',
+          blendIf: activeBlendIf,
+          clipAlpha: activeClip,
+        });
+        if (!layer.clippingMask) {
+          const ga = new Float32Array(w * h);
+          for (let p = 0; p < ga.length; p++) ga[p] = (scratch[p * 4 + 3] / 255) * opacity01;
+          clipBaseAlpha = ga;
+          clipBaseVisible = true;
+        }
+        continue;
+      }
+
+      // Isolated Group (Normal or any blend mode): render children onto transparent buffer
+      const groupBuf = new Uint8ClampedArray(w * h * 4);
+      compositeSiblingListPureJs(children, groupBuf, w, h, doc, tileStore, assetStore);
+      if (maskAlpha) {
+        for (let p = 0; p < maskAlpha.length; p++) {
+          groupBuf[p * 4 + 3] = clamp255(groupBuf[p * 4 + 3] * maskAlpha[p]);
+        }
+      }
+      const finalGroupBuf = hasFx
+        ? applyLayerStylesCpu(groupBuf, w, h, layer.styles, fill01, 1)
+        : groupBuf;
+      const effOp = hasFx ? opacity01 : opacity01 * fill01;
+      const groupMode: BlendMode27 = isPassThrough ? 'normal' : layer.blendMode;
+
+      compositeRgbaBuffers({
+        dst,
+        src: finalGroupBuf,
+        width: w,
+        height: h,
+        opacity01: effOp,
+        blendMode: groupMode,
+        blendIf: activeBlendIf,
+        clipAlpha: activeClip,
+      });
+
+      if (!layer.clippingMask) {
+        const ga = new Float32Array(w * h);
+        for (let p = 0; p < ga.length; p++) ga[p] = (groupBuf[p * 4 + 3] / 255) * opacity01;
+        clipBaseAlpha = ga;
+        clipBaseVisible = true;
+      }
+      continue;
+    }
+
+    // --- ADJUSTMENT NODE ---
+    if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
+      const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, 1);
+      applyBasicAdjustmentToPixels(dst, layer.adjustment, opacity01, maskAlpha, activeClip);
+      if (!layer.clippingMask) {
+        const a = new Float32Array(w * h);
+        a.fill(opacity01);
+        clipBaseAlpha = a;
+        clipBaseVisible = true;
+      }
+      continue;
+    }
+
+    if (fill01 <= 0 && !hasFx) {
+      if (!layer.clippingMask) {
+        clipBaseAlpha = new Float32Array(w * h);
+        clipBaseVisible = true;
+      }
+      continue;
+    }
+
+    const bodyBuf = renderPureJsLayerBody(layer, w, h, tileStore, assetStore);
+    if (!bodyBuf) continue;
+
+    // Apply non-destructive mask (density + invert + offset + live feather!)
+    const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, 1);
+    if (maskAlpha) {
+      for (let p = 0; p < maskAlpha.length; p++) {
+        bodyBuf[p * 4 + 3] = clamp255(bodyBuf[p * 4 + 3] * maskAlpha[p]);
+      }
+    }
+
+    if (!layer.clippingMask) {
+      const baseA = new Float32Array(w * h);
+      for (let p = 0; p < baseA.length; p++) {
+        baseA[p] = (bodyBuf[p * 4 + 3] / 255) * opacity01;
+      }
+      clipBaseAlpha = baseA;
+      clipBaseVisible = true;
+    }
+
+    const finalBuf = hasFx
+      ? applyLayerStylesCpu(bodyBuf, w, h, layer.styles, fill01, 1)
+      : bodyBuf;
+    const effOp = hasFx ? opacity01 : opacity01 * fill01;
+
+    compositeRgbaBuffers({
+      dst,
+      src: finalBuf,
+      width: w,
+      height: h,
+      opacity01: effOp,
+      blendMode: layer.blendMode,
+      blendIf: activeBlendIf,
+      clipAlpha: activeClip,
+    });
+  }
+}
+
+/**
+ * Pure-JS RGBA document compositor supporting ALL 27 Photoshop blend modes,
+ * nested Pass Through vs Isolated groups, Clipping Masks, Fill vs Opacity,
+ * Blend If split-feather, live Mask Density/Feather, and all 9 Layer Styles (`fx`).
+ * Used both in headless Node Vitest tests and as the deterministic reference renderer.
  */
 export function compositeDocumentToBitmap(
   doc: StudioDocument,
@@ -164,7 +486,6 @@ export function compositeDocumentToBitmap(
   const { width: w, height: h } = doc;
   const out = new Uint8ClampedArray(w * h * 4);
 
-  // Fill background
   if (doc.background === 'white' || doc.background === 'custom') {
     const [br, bg, bb] = doc.background === 'white' ? [255, 255, 255] : parseHexColor(doc.backgroundColor);
     for (let i = 0; i < out.length; i += 4) {
@@ -175,109 +496,7 @@ export function compositeDocumentToBitmap(
     }
   }
 
-  const orderedIds = flattenLayerIdsBottomToTop(doc);
-
-  for (const id of orderedIds) {
-    const layer = doc.layersById[id];
-    if (!layer || !layer.visible) continue;
-    const opacity01 = Math.max(0, Math.min(1, (layer.opacity / 100) * (layer.fillOpacity / 100)));
-    if (opacity01 <= 0) continue;
-
-    if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
-      applyBasicAdjustmentToPixels(out, layer.adjustment, layer.opacity / 100);
-      continue;
-    }
-
-    let layerBuf: Uint8ClampedArray | null = null;
-
-    if (layer.kind === 'raster' && layer.tileLayerId) {
-      layerBuf = tileStore.extractRegion(layer.tileLayerId, 0, 0, w, h).data;
-    } else if (layer.kind === 'image' && layer.imageAssetId) {
-      const bmp = assetStore.getBitmapAtMip(layer.imageAssetId, 1);
-      if (bmp) {
-        layerBuf = new Uint8ClampedArray(w * h * 4);
-        const cx = layer.transform.x;
-        const cy = layer.transform.y;
-        const sx = (layer.transform.flipH ? -1 : 1) * (layer.transform.scaleX || 1);
-        const sy = (layer.transform.flipV ? -1 : 1) * (layer.transform.scaleY || 1);
-        const ox = Math.round(cx - (bmp.width * Math.abs(sx)) / 2);
-        const oy = Math.round(cy - (bmp.height * Math.abs(sy)) / 2);
-        const drawW = Math.max(1, Math.round(bmp.width * Math.abs(sx)));
-        const drawH = Math.max(1, Math.round(bmp.height * Math.abs(sy)));
-        const x0 = Math.max(0, ox);
-        const y0 = Math.max(0, oy);
-        const x1 = Math.min(w, ox + drawW);
-        const y1 = Math.min(h, oy + drawH);
-        for (let py = y0; py < y1; py++) {
-          const srcY = Math.min(bmp.height - 1, Math.max(0, Math.floor(((py - oy) / drawH) * bmp.height)));
-          for (let px = x0; px < x1; px++) {
-            const srcX = Math.min(bmp.width - 1, Math.max(0, Math.floor(((px - ox) / drawW) * bmp.width)));
-            const si = (srcY * bmp.width + srcX) * 4;
-            const di = (py * w + px) * 4;
-            layerBuf[di] = bmp.data[si];
-            layerBuf[di + 1] = bmp.data[si + 1];
-            layerBuf[di + 2] = bmp.data[si + 2];
-            layerBuf[di + 3] = bmp.data[si + 3];
-          }
-        }
-      }
-    } else if (layer.kind === 'fill' && layer.fill) {
-      layerBuf = new Uint8ClampedArray(w * h * 4);
-      const [r1, g1, b1] = parseHexColor(layer.fill.color1);
-      for (let i = 0; i < layerBuf.length; i += 4) {
-        layerBuf[i] = r1;
-        layerBuf[i + 1] = g1;
-        layerBuf[i + 2] = b1;
-        layerBuf[i + 3] = 255;
-      }
-    }
-
-    if (!layerBuf) continue;
-
-    // Apply pixel mask from TileStore if enabled
-    if (layer.mask?.enabled && layer.mask.tileLayerId) {
-      const maskBmp = tileStore.extractRegion(layer.mask.tileLayerId, 0, 0, w, h, [255, 255, 255, 255]).data;
-      const density01 = Math.max(0, Math.min(1, layer.mask.density / 100));
-      const inv = layer.mask.inverted;
-      for (let i = 0; i < layerBuf.length; i += 4) {
-        const rawM = maskBmp[i] / 255;
-        const m = inv ? 1 - rawM : rawM;
-        const effM = 1 - density01 + density01 * m;
-        layerBuf[i + 3] = Math.round(layerBuf[i + 3] * effM);
-      }
-    }
-
-    // Alpha composite with BlendMode27
-    for (let i = 0; i < out.length; i += 4) {
-      const sa = (layerBuf[i + 3] / 255) * opacity01;
-      if (sa <= 0) continue;
-      const da = out[i + 3] / 255;
-      const outA = sa + da * (1 - sa);
-      if (outA <= 0) continue;
-
-      const sr = layerBuf[i] / 255;
-      const sg = layerBuf[i + 1] / 255;
-      const sb = layerBuf[i + 2] / 255;
-      const dr = out[i] / 255;
-      const dg = out[i + 1] / 255;
-      const db = out[i + 2] / 255;
-
-      const br = layer.blendMode === 'normal' ? sr : blendChannelMath(layer.blendMode, dr, sr);
-      const bg = layer.blendMode === 'normal' ? sg : blendChannelMath(layer.blendMode, dg, sg);
-      const bb = layer.blendMode === 'normal' ? sb : blendChannelMath(layer.blendMode, db, sb);
-
-      // Porter-Duff source-over with blended color on overlapping region
-      const cr = (1 - da) * sr + da * br;
-      const cg = (1 - da) * sg + da * bg;
-      const cb = (1 - da) * sb + da * bb;
-
-      out[i] = clamp255(((sa * cr + da * (1 - sa) * dr) / outA) * 255);
-      out[i + 1] = clamp255(((sa * cg + da * (1 - sa) * dg) / outA) * 255);
-      out[i + 2] = clamp255(((sa * cb + da * (1 - sa) * db) / outA) * 255);
-      out[i + 3] = clamp255(outA * 255);
-    }
-  }
-
+  compositeSiblingListPureJs(doc.rootOrder, out, w, h, doc, tileStore, assetStore);
   return { width: w, height: h, data: out };
 }
 
@@ -325,7 +544,8 @@ export function drawLayerBodyToCanvas2D(
   tileStore: TileStore,
   assetStore: AssetStore,
   mipLevel: MipLevel,
-  scale = 1
+  scale = 1,
+  applyRasterMask = true
 ): void {
   const sw = Math.max(1, Math.round(docW * scale));
   const sh = Math.max(1, Math.round(docH * scale));
@@ -521,46 +741,15 @@ export function drawLayerBodyToCanvas2D(
 
   ctx.restore();
 
-  // Apply TileStore raster mask if enabled
-  if (layer.mask?.enabled && layer.mask.tileLayerId && sw > 0 && sh > 0) {
-    const tiles = tileStore.getLayerTiles(layer.mask.tileLayerId);
-    if (tiles.length > 0) {
-      const maskCanvas = document.createElement('canvas');
-      maskCanvas.width = sw;
-      maskCanvas.height = sh;
-      const mctx = maskCanvas.getContext('2d')!;
-      mctx.fillStyle = '#FFFFFF';
-      mctx.fillRect(0, 0, sw, sh);
-      mctx.save();
-      mctx.scale(scale, scale);
-      const tmp = document.createElement('canvas');
-      for (const tile of tiles) {
-        const mip = tileStore.getTileMip(layer.mask.tileLayerId, tile.tx, tile.ty, mipLevel);
-        if (!mip) continue;
-        if (tmp.width !== mip.size || tmp.height !== mip.size) {
-          tmp.width = mip.size;
-          tmp.height = mip.size;
-        }
-        tmp.getContext('2d')!.putImageData(
-          new ImageData(new Uint8ClampedArray(mip.data), mip.size, mip.size),
-          0,
-          0
-        );
-        mctx.drawImage(tmp, tile.tx * TILE_SIZE, tile.ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-      }
-      mctx.restore();
-
+  // Apply TileStore raster mask with live non-destructive feather, density, invert & offset
+  if (applyRasterMask && layer.mask?.enabled && layer.mask.tileLayerId && sw > 0 && sh > 0) {
+    const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, sw, sh, scale);
+    if (maskAlpha) {
       const lImg = ctx.getImageData(0, 0, sw, sh);
-      const mImg = mctx.getImageData(0, 0, sw, sh).data;
       const d = lImg.data;
-      const density01 = Math.max(0, Math.min(1, layer.mask.density / 100));
-      const inv = layer.mask.inverted;
-      for (let i = 0; i < d.length; i += 4) {
+      for (let p = 0, i = 0; i < d.length; p++, i += 4) {
         if (d[i + 3] === 0) continue;
-        const raw = mImg[i] / 255;
-        const m = inv ? 1 - raw : raw;
-        const eff = 1 - density01 + density01 * m;
-        d[i + 3] = Math.round(d[i + 3] * eff);
+        d[i + 3] = Math.round(d[i + 3] * maskAlpha[p]);
       }
       ctx.putImageData(lImg, 0, 0);
     }
@@ -568,8 +757,106 @@ export function drawLayerBodyToCanvas2D(
 }
 
 /**
- * Pixel-compatible Canvas2D fallback compositor implementing `StudioCompositor`.
- * Reuses pooled offscreen buffers to eliminate per-frame allocations.
+ * Renders a tiny live layer thumbnail data URL (`44×32`) for LayerStackPanel rows.
+ */
+export function renderLayerThumbnailDataUrl(
+  layer: StudioLayerNode,
+  doc: StudioDocument,
+  tileStore: TileStore,
+  assetStore: AssetStore
+): string | null {
+  if (typeof document === 'undefined' || layer.kind === 'group' || layer.kind === 'adjustment') {
+    return null;
+  }
+  try {
+    const tw = 44;
+    const th = 32;
+    const c = document.createElement('canvas');
+    c.width = tw;
+    c.height = th;
+    const ctx = c.getContext('2d')!;
+    const scale = Math.min(tw / Math.max(1, doc.width), th / Math.max(1, doc.height));
+    const drawW = Math.max(1, Math.round(doc.width * scale));
+    const drawH = Math.max(1, Math.round(doc.height * scale));
+    const tmp = document.createElement('canvas');
+    tmp.width = drawW;
+    tmp.height = drawH;
+    const tctx = tmp.getContext('2d')!;
+    drawLayerBodyToCanvas2D(tctx, layer, doc.width, doc.height, tileStore, assetStore, 0.25, scale, false);
+    ctx.drawImage(tmp, Math.floor((tw - drawW) / 2), Math.floor((th - drawH) / 2));
+    return c.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Renders a tiny live mask thumbnail data URL (`44×32`) showing reveal (white) vs hide (black).
+ */
+export function renderMaskThumbnailDataUrl(
+  layer: StudioLayerNode,
+  doc: StudioDocument,
+  tileStore: TileStore
+): string | null {
+  if (typeof document === 'undefined' || !layer.mask) return null;
+  try {
+    const tw = 44;
+    const th = 32;
+    const c = document.createElement('canvas');
+    c.width = tw;
+    c.height = th;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = layer.mask.inverted ? '#111111' : '#FFFFFF';
+    ctx.fillRect(0, 0, tw, th);
+
+    if (layer.mask.tileLayerId && tileStore.getLayerTiles(layer.mask.tileLayerId).length > 0) {
+      const scale = Math.min(tw / Math.max(1, doc.width), th / Math.max(1, doc.height));
+      const dw = Math.max(1, Math.round(doc.width * scale));
+      const dh = Math.max(1, Math.round(doc.height * scale));
+      const maskAlpha = evaluateLayerMaskAlpha(
+        { ...layer, mask: { ...layer.mask, enabled: true } },
+        tileStore,
+        dw,
+        dh,
+        scale
+      );
+      if (maskAlpha) {
+        const tmp = document.createElement('canvas');
+        tmp.width = dw;
+        tmp.height = dh;
+        const tctx = tmp.getContext('2d')!;
+        const img = tctx.createImageData(dw, dh);
+        for (let p = 0; p < maskAlpha.length; p++) {
+          const v = clamp255(maskAlpha[p] * 255);
+          const i = p * 4;
+          img.data[i] = v;
+          img.data[i + 1] = v;
+          img.data[i + 2] = v;
+          img.data[i + 3] = 255;
+        }
+        tctx.putImageData(img, 0, 0);
+        ctx.clearRect(0, 0, tw, th);
+        ctx.drawImage(tmp, Math.floor((tw - dw) / 2), Math.floor((th - dh) / 2));
+      }
+    } else if (layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(0, 0, tw, th);
+      ctx.save();
+      applyVectorMaskClip(ctx, layer.mask.vectorPreset, tw, th);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, tw, th);
+      ctx.restore();
+    }
+    return c.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pixel-compatible Canvas2D fallback compositor implementing `StudioCompositor`
+ * with exact Phase 2 parity: nested Groups (Pass Through & Isolated), Clipping Masks,
+ * all 27 blend modes, Fill vs Opacity, Blend If, live Mask Feather, and all 9 Layer Styles (`fx`).
  */
 export class Canvas2DCompositor implements StudioCompositor {
   public readonly backend = 'canvas2d' as const;
@@ -592,6 +879,254 @@ export class Canvas2DCompositor implements StudioCompositor {
     return c;
   }
 
+  private compositeCanvasOnto(
+    dstCtx: CanvasRenderingContext2D,
+    srcCanvas: HTMLCanvasElement,
+    w: number,
+    h: number,
+    opacity01: number,
+    blendMode: BlendMode27,
+    blendIf: StudioLayerNode['blendIf'],
+    clipAlpha: Float32Array | null
+  ): void {
+    const activeBlendIf = isBlendIfActive(blendIf) ? blendIf : undefined;
+    const nativeOp = getNativeCanvasBlendOp(blendMode);
+    // Fast native path when no Blend If, no Clipping Mask, and Canvas2D natively supports the mode
+    if (nativeOp && !activeBlendIf && !clipAlpha && blendMode !== 'dissolve' && blendMode !== 'color-burn' && blendMode !== 'color-dodge' && blendMode !== 'soft-light') {
+      dstCtx.save();
+      dstCtx.globalAlpha = opacity01;
+      dstCtx.globalCompositeOperation = nativeOp;
+      dstCtx.drawImage(srcCanvas, 0, 0);
+      dstCtx.restore();
+      return;
+    }
+
+    const dstImg = dstCtx.getImageData(0, 0, w, h);
+    const srcData = srcCanvas.getContext('2d')!.getImageData(0, 0, w, h).data;
+    compositeRgbaBuffers({
+      dst: dstImg.data,
+      src: srcData,
+      width: w,
+      height: h,
+      opacity01,
+      blendMode,
+      blendIf: activeBlendIf,
+      clipAlpha,
+    });
+    dstCtx.putImageData(dstImg, 0, 0);
+  }
+
+  private compositeSiblingList(
+    ids: string[],
+    outCanvas: HTMLCanvasElement,
+    doc: StudioDocument,
+    tileStore: TileStore,
+    assetStore: AssetStore,
+    mipLevel: MipLevel,
+    scale: number
+  ): void {
+    const w = outCanvas.width;
+    const h = outCanvas.height;
+    const ctx = outCanvas.getContext('2d')!;
+
+    let clipBaseAlpha: Float32Array | null = null;
+    let clipBaseVisible = false;
+    let hasClipBase = false;
+
+    for (const id of ids) {
+      const layer = doc.layersById[id];
+      if (!layer) continue;
+
+      if (!layer.clippingMask) {
+        hasClipBase = true;
+        if (!layer.visible) {
+          clipBaseVisible = false;
+          clipBaseAlpha = null;
+          continue;
+        }
+      } else {
+        if (!layer.visible) continue;
+        if (hasClipBase && !clipBaseVisible) continue;
+      }
+
+      const activeClip = layer.clippingMask && hasClipBase ? clipBaseAlpha : null;
+      const opacity01 = Math.max(0, Math.min(1, layer.opacity / 100));
+      const fill01 = Math.max(0, Math.min(1, layer.fillOpacity / 100));
+      const hasFx = hasActiveLayerStyles(layer.styles);
+      const activeBlendIf = isBlendIfActive(layer.blendIf) ? layer.blendIf : undefined;
+
+      if (opacity01 <= 0) {
+        if (!layer.clippingMask) {
+          clipBaseAlpha = new Float32Array(w * h);
+          clipBaseVisible = true;
+        }
+        continue;
+      }
+
+      // --- GROUP ---
+      if (layer.kind === 'group') {
+        const children = doc.childOrderByGroup[layer.id] ?? [];
+        const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, scale);
+        const isPassThrough = layer.blendMode === 'pass-through';
+        const needsIsolation =
+          !isPassThrough ||
+          opacity01 < 1 ||
+          fill01 < 1 ||
+          Boolean(maskAlpha) ||
+          hasFx ||
+          Boolean(activeBlendIf) ||
+          Boolean(activeClip);
+
+        if (!needsIsolation) {
+          this.compositeSiblingList(children, outCanvas, doc, tileStore, assetStore, mipLevel, scale);
+          if (!layer.clippingMask) {
+            const gTmp = document.createElement('canvas');
+            gTmp.width = w;
+            gTmp.height = h;
+            this.compositeSiblingList(children, gTmp, doc, tileStore, assetStore, mipLevel, scale);
+            const gData = gTmp.getContext('2d')!.getImageData(0, 0, w, h).data;
+            const ga = new Float32Array(w * h);
+            for (let p = 0; p < ga.length; p++) ga[p] = gData[p * 4 + 3] / 255;
+            clipBaseAlpha = ga;
+            clipBaseVisible = true;
+          }
+          continue;
+        }
+
+        const groupCanvas = document.createElement('canvas');
+        groupCanvas.width = w;
+        groupCanvas.height = h;
+        const gctx = groupCanvas.getContext('2d')!;
+
+        if (isPassThrough && groupHasAdjustmentDescendant(doc, layer.id)) {
+          gctx.drawImage(outCanvas, 0, 0);
+          this.compositeSiblingList(children, groupCanvas, doc, tileStore, assetStore, mipLevel, scale);
+          if (maskAlpha) {
+            const gImg = gctx.getImageData(0, 0, w, h);
+            for (let p = 0; p < maskAlpha.length; p++) {
+              gImg.data[p * 4 + 3] = clamp255(gImg.data[p * 4 + 3] * maskAlpha[p]);
+            }
+            gctx.putImageData(gImg, 0, 0);
+          }
+          this.compositeCanvasOnto(ctx, groupCanvas, w, h, opacity01, 'normal', activeBlendIf, activeClip);
+          if (!layer.clippingMask) {
+            const gData = gctx.getImageData(0, 0, w, h).data;
+            const ga = new Float32Array(w * h);
+            for (let p = 0; p < ga.length; p++) ga[p] = (gData[p * 4 + 3] / 255) * opacity01;
+            clipBaseAlpha = ga;
+            clipBaseVisible = true;
+          }
+          continue;
+        }
+
+        // Isolated Group
+        this.compositeSiblingList(children, groupCanvas, doc, tileStore, assetStore, mipLevel, scale);
+        const gImg = gctx.getImageData(0, 0, w, h);
+        if (maskAlpha) {
+          for (let p = 0; p < maskAlpha.length; p++) {
+            gImg.data[p * 4 + 3] = clamp255(gImg.data[p * 4 + 3] * maskAlpha[p]);
+          }
+        }
+        if (!layer.clippingMask) {
+          const ga = new Float32Array(w * h);
+          for (let p = 0; p < ga.length; p++) ga[p] = (gImg.data[p * 4 + 3] / 255) * opacity01;
+          clipBaseAlpha = ga;
+          clipBaseVisible = true;
+        }
+        if (hasFx) {
+          const styled = applyLayerStylesCpu(gImg.data, w, h, layer.styles, fill01, scale);
+          gctx.putImageData(new ImageData(new Uint8ClampedArray(styled), w, h), 0, 0);
+        } else if (maskAlpha) {
+          gctx.putImageData(gImg, 0, 0);
+        }
+        const effOp = hasFx ? opacity01 : opacity01 * fill01;
+        this.compositeCanvasOnto(
+          ctx,
+          groupCanvas,
+          w,
+          h,
+          effOp,
+          isPassThrough ? 'normal' : layer.blendMode,
+          activeBlendIf,
+          activeClip
+        );
+        continue;
+      }
+
+      // --- ADJUSTMENT ---
+      if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
+        const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, scale);
+        const img = ctx.getImageData(0, 0, w, h);
+        applyBasicAdjustmentToPixels(img.data, layer.adjustment, opacity01, maskAlpha, activeClip);
+        ctx.putImageData(img, 0, 0);
+        if ((layer.adjustment.blur ?? 0) > 0) {
+          this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
+          const lctx = this.layerCanvas.getContext('2d')!;
+          lctx.clearRect(0, 0, w, h);
+          lctx.save();
+          if ('filter' in lctx) {
+            lctx.filter = `blur(${(layer.adjustment.blur * scale).toFixed(1)}px)`;
+          }
+          lctx.drawImage(outCanvas, 0, 0);
+          lctx.filter = 'none';
+          lctx.restore();
+          ctx.save();
+          ctx.globalAlpha = opacity01;
+          ctx.drawImage(this.layerCanvas, 0, 0);
+          ctx.restore();
+        }
+        if (!layer.clippingMask) {
+          const a = new Float32Array(w * h);
+          a.fill(opacity01);
+          clipBaseAlpha = a;
+          clipBaseVisible = true;
+        }
+        continue;
+      }
+
+      if (fill01 <= 0 && !hasFx) {
+        if (!layer.clippingMask) {
+          clipBaseAlpha = new Float32Array(w * h);
+          clipBaseVisible = true;
+        }
+        continue;
+      }
+
+      // --- STANDARD LAYER ---
+      this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
+      const lctx = this.layerCanvas.getContext('2d')!;
+      lctx.clearRect(0, 0, w, h);
+      drawLayerBodyToCanvas2D(lctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, true);
+
+      // Check if we need pixel readback for clipping base or fx
+      const nextIdx = ids.indexOf(id) + 1;
+      const nextLayer = nextIdx < ids.length ? doc.layersById[ids[nextIdx]] : null;
+      const nextClipsToUs = Boolean(!layer.clippingMask && nextLayer?.clippingMask);
+
+      if (hasFx || nextClipsToUs) {
+        const bodyImg = lctx.getImageData(0, 0, w, h);
+        if (!layer.clippingMask) {
+          const baseA = new Float32Array(w * h);
+          for (let p = 0; p < baseA.length; p++) {
+            baseA[p] = (bodyImg.data[p * 4 + 3] / 255) * opacity01;
+          }
+          clipBaseAlpha = baseA;
+          clipBaseVisible = true;
+        }
+        if (hasFx) {
+          const styled = applyLayerStylesCpu(bodyImg.data, w, h, layer.styles, fill01, scale);
+          lctx.putImageData(new ImageData(new Uint8ClampedArray(styled), w, h), 0, 0);
+        }
+      } else if (!layer.clippingMask) {
+        clipBaseAlpha = null;
+        clipBaseVisible = true;
+      }
+
+      const effOp = hasFx ? opacity01 : opacity01 * fill01;
+      this.compositeCanvasOnto(ctx, this.layerCanvas, w, h, effOp, layer.blendMode, activeBlendIf, activeClip);
+    }
+  }
+
   private compositeInto(
     outCanvas: HTMLCanvasElement,
     doc: StudioDocument,
@@ -611,9 +1146,8 @@ export class Canvas2DCompositor implements StudioCompositor {
       ctx.fillRect(0, 0, w, h);
     }
 
-    const orderedIds = flattenLayerIdsBottomToTop(doc);
-
     if (onlyOriginalBase) {
+      const orderedIds = flattenLayerIdsBottomToTop(doc);
       const baseImg = orderedIds
         .map((id) => doc.layersById[id])
         .find((l) => l && l.kind === 'image' && l.imageAssetId);
@@ -624,6 +1158,7 @@ export class Canvas2DCompositor implements StudioCompositor {
           opacity: 100,
           fillOpacity: 100,
           mask: undefined,
+          styles: { enabled: false },
           transform: { ...baseImg.transform, warpMode: 'none' },
         };
         drawLayerBodyToCanvas2D(ctx, cleanBase, doc.width, doc.height, tileStore, assetStore, mipLevel, scale);
@@ -631,78 +1166,7 @@ export class Canvas2DCompositor implements StudioCompositor {
       return;
     }
 
-    this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
-    const lctx = this.layerCanvas.getContext('2d')!;
-
-    for (const id of orderedIds) {
-      const layer = doc.layersById[id];
-      if (!layer || !layer.visible) continue;
-      const effOpacity = Math.max(0, Math.min(1, (layer.opacity / 100) * (layer.fillOpacity / 100)));
-      if (effOpacity <= 0) continue;
-
-      if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
-        const img = ctx.getImageData(0, 0, w, h);
-        applyBasicAdjustmentToPixels(img.data, layer.adjustment, layer.opacity / 100);
-        ctx.putImageData(img, 0, 0);
-        if ((layer.adjustment.blur ?? 0) > 0) {
-          // Optional soft blur fallback
-          lctx.clearRect(0, 0, w, h);
-          lctx.save();
-          if ('filter' in lctx) {
-            lctx.filter = `blur(${(layer.adjustment.blur * scale).toFixed(1)}px)`;
-          }
-          lctx.drawImage(outCanvas, 0, 0);
-          lctx.filter = 'none';
-          lctx.restore();
-          ctx.save();
-          ctx.globalAlpha = layer.opacity / 100;
-          ctx.drawImage(this.layerCanvas, 0, 0);
-          ctx.restore();
-        }
-        continue;
-      }
-
-      lctx.clearRect(0, 0, w, h);
-      drawLayerBodyToCanvas2D(lctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale);
-
-      const nativeOp = getNativeCanvasBlendOp(layer.blendMode);
-      if (nativeOp) {
-        ctx.save();
-        ctx.globalAlpha = effOpacity;
-        ctx.globalCompositeOperation = nativeOp;
-        ctx.drawImage(this.layerCanvas, 0, 0);
-        ctx.restore();
-      } else {
-        // Non-native extended blend mode fallback
-        const dstImg = ctx.getImageData(0, 0, w, h);
-        const srcImg = lctx.getImageData(0, 0, w, h).data;
-        const dd = dstImg.data;
-        for (let i = 0; i < dd.length; i += 4) {
-          const sa = (srcImg[i + 3] / 255) * effOpacity;
-          if (sa <= 0) continue;
-          const da = dd[i + 3] / 255;
-          const outA = sa + da * (1 - sa);
-          if (outA <= 0) continue;
-          const sr = srcImg[i] / 255;
-          const sg = srcImg[i + 1] / 255;
-          const sb = srcImg[i + 2] / 255;
-          const dr = dd[i] / 255;
-          const dg = dd[i + 1] / 255;
-          const db = dd[i + 2] / 255;
-          const br = blendChannelMath(layer.blendMode, dr, sr);
-          const bg = blendChannelMath(layer.blendMode, dg, sg);
-          const bb = blendChannelMath(layer.blendMode, db, sb);
-          const cr = (1 - da) * sr + da * br;
-          const cg = (1 - da) * sg + da * bg;
-          const cb = (1 - da) * sb + da * bb;
-          dd[i] = clamp255(((sa * cr + da * (1 - sa) * dr) / outA) * 255);
-          dd[i + 1] = clamp255(((sa * cg + da * (1 - sa) * dg) / outA) * 255);
-          dd[i + 2] = clamp255(((sa * cb + da * (1 - sa) * db) / outA) * 255);
-          dd[i + 3] = clamp255(outA * 255);
-        }
-        ctx.putImageData(dstImg, 0, 0);
-      }
-    }
+    this.compositeSiblingList(doc.rootOrder, outCanvas, doc, tileStore, assetStore, mipLevel, scale);
   }
 
   renderViewport(opts: RenderOptions): void {
@@ -718,13 +1182,11 @@ export class Canvas2DCompositor implements StudioCompositor {
     this.compCanvas = this.ensureCanvas(this.compCanvas, workW, workH);
     this.compositeInto(this.compCanvas, doc, tileStore, assetStore, mipLevel, workScale, false);
 
-    // Clear target viewport
     const dpr = Math.max(1, viewport.dpr);
     tctx.save();
     tctx.setTransform(1, 0, 0, 1, 0, 0);
     tctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
 
-    // Transform into CSS viewport coordinates scaled by DPR
     tctx.scale(dpr, dpr);
     const docScreenX = viewport.panX;
     const docScreenY = viewport.panY;
@@ -750,12 +1212,11 @@ export class Canvas2DCompositor implements StudioCompositor {
       }
     }
 
-    // Crisp pixels at >=800% zoom, smooth otherwise
     tctx.imageSmoothingEnabled = viewport.zoom < PIXEL_GRID_ZOOM_THRESHOLD;
     tctx.imageSmoothingQuality = viewport.interactiveProxy ? 'medium' : 'high';
     tctx.drawImage(this.compCanvas, docScreenX, docScreenY, docScreenW, docScreenH);
 
-    // Optional Split Before/After Curtain (left side = compare, right side = current)
+    // Optional Split Before/After Curtain
     if (splitBeforeAfter?.enabled) {
       const splitX = docScreenX + docScreenW * Math.max(0, Math.min(1, splitBeforeAfter.splitRatio));
       this.compareCanvas = this.ensureCanvas(this.compareCanvas, workW, workH);
@@ -772,31 +1233,34 @@ export class Canvas2DCompositor implements StudioCompositor {
       tctx.restore();
     }
 
-    // Optional Mask Rubylith overlay
+    // Optional Mask Rubylith overlay (respects live feather, invert & offset)
     if (showMaskOverlay) {
       const layer = doc.layersById[showMaskOverlay.layerId];
       if (layer?.mask?.enabled && layer.mask.tileLayerId) {
-        const maskBmp = tileStore.extractRegion(layer.mask.tileLayerId, 0, 0, doc.width, doc.height, [255, 255, 255, 255]);
-        const ov = document.createElement('canvas');
-        ov.width = doc.width;
-        ov.height = doc.height;
-        const octx = ov.getContext('2d')!;
-        const img = octx.createImageData(doc.width, doc.height);
-        for (let i = 0; i < maskBmp.data.length; i += 4) {
-          const val = layer.mask.inverted ? maskBmp.data[i] : 255 - maskBmp.data[i];
-          if (val > 10) {
-            img.data[i] = 255;
-            img.data[i + 1] = 45;
-            img.data[i + 2] = 95;
-            img.data[i + 3] = Math.round(val * 0.52);
+        const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, workW, workH, workScale);
+        if (maskAlpha) {
+          const ov = document.createElement('canvas');
+          ov.width = workW;
+          ov.height = workH;
+          const octx = ov.getContext('2d')!;
+          const img = octx.createImageData(workW, workH);
+          for (let p = 0; p < maskAlpha.length; p++) {
+            const hideStrength = 1 - maskAlpha[p];
+            if (hideStrength > 0.04) {
+              const i = p * 4;
+              img.data[i] = 255;
+              img.data[i + 1] = 45;
+              img.data[i + 2] = 95;
+              img.data[i + 3] = clamp255(hideStrength * 145);
+            }
           }
+          octx.putImageData(img, 0, 0);
+          tctx.drawImage(ov, docScreenX, docScreenY, docScreenW, docScreenH);
         }
-        octx.putImageData(img, 0, 0);
-        tctx.drawImage(ov, docScreenX, docScreenY, docScreenW, docScreenH);
       }
     }
 
-    // Automatic crisp pixel grid at >= 800% zoom!
+    // Automatic crisp pixel grid at >= 800% zoom
     if (viewport.zoom >= PIXEL_GRID_ZOOM_THRESHOLD) {
       tctx.strokeStyle = 'rgba(59, 31, 22, 0.22)';
       tctx.lineWidth = 1;
@@ -823,11 +1287,9 @@ export class Canvas2DCompositor implements StudioCompositor {
 
     tctx.restore();
 
-    // Crisp comic ink document border
     tctx.strokeStyle = '#3B1F16';
     tctx.lineWidth = 2;
     tctx.strokeRect(docScreenX, docScreenY, docScreenW, docScreenH);
-
     tctx.restore();
   }
 
@@ -855,12 +1317,24 @@ export class Canvas2DCompositor implements StudioCompositor {
     const layer = doc.layersById[layerId];
     if (!layer) return out;
     const ctx = out.getContext('2d')!;
-    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1);
+    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, true);
+    if (hasActiveLayerStyles(layer.styles)) {
+      const img = ctx.getImageData(0, 0, doc.width, doc.height);
+      const styled = applyLayerStylesCpu(
+        img.data,
+        doc.width,
+        doc.height,
+        layer.styles,
+        Math.max(0, Math.min(1, layer.fillOpacity / 100)),
+        1
+      );
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(styled), doc.width, doc.height), 0, 0);
+    }
     return out;
   }
 
   invalidateLayer(_layerId: string): void {
-    // Canvas2D path uses pooled canvases and reads live TileStore/AssetStore state
+    // Canvas2D reads live TileStore/AssetStore state
   }
 
   dispose(): void {
