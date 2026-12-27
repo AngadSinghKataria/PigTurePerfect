@@ -246,6 +246,139 @@ try {
   }
   await mobileCtx.close();
 
+  // 5. Mobile Slicer — Custom Boxes & Tools Menu overflow checks across 390x844, 360x800, 320x568
+  const slicerMobileViewports = [
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+    { width: 320, height: 568 },
+  ];
+
+  for (const vp of slicerMobileViewports) {
+    const vpLabel = `${vp.width}x${vp.height}`;
+    const vpCtx = await browser.newContext({ viewport: vp });
+    const vpPage = await vpCtx.newPage();
+    vpPage.on('pageerror', (err) => errors.push(`Mobile (${vpLabel}) PageError on ${vpPage.url()}: ${err.message}`));
+
+    await vpPage.goto(`${ORIGIN}${BASE}/slice-export/`, { waitUntil: 'networkidle' });
+    await vpPage.getByRole('button', { name: /Try Sample Photo/i }).click();
+    await vpPage.getByRole('button', { name: /Photo Grid/i }).waitFor({ state: 'visible', timeout: 5000 });
+
+    const gridOverflow = await vpPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    if (gridOverflow) {
+      errors.push(`Mobile (${vpLabel}) Photo Grid horizontal overflow on /slice-export/`);
+    }
+
+    await vpPage.getByRole('button', { name: /Custom Boxes/i }).click();
+    await vpPage.locator('[data-custom-boxes-panel]').waitFor({ state: 'visible', timeout: 5000 });
+
+    const checkCustomBoxesBounds = async (phase) => {
+      const result = await vpPage.evaluate(() => {
+        const vw = window.innerWidth;
+        const docScrollWidth = document.documentElement.scrollWidth;
+        const controls = document.querySelector('[data-slicer-controls]');
+        const panel = document.querySelector('[data-custom-boxes-panel]');
+        const cards = Array.from(document.querySelectorAll('[data-slice-id]'));
+        const issues = [];
+
+        if (docScrollWidth > vw) {
+          issues.push(`viewport scrollWidth ${docScrollWidth} > innerWidth ${vw}`);
+        }
+        if (!controls || !panel) {
+          issues.push('missing slicer controls or custom boxes panel');
+          return { issues, cardCount: cards.length };
+        }
+
+        const controlsRect = controls.getBoundingClientRect();
+        if (controlsRect.right > vw + 0.5 || controls.scrollWidth > controls.clientWidth + 1) {
+          issues.push(
+            `controls overflow (right=${controlsRect.right.toFixed(1)}, vw=${vw}, sw=${controls.scrollWidth}, cw=${controls.clientWidth})`
+          );
+        }
+
+        const panelRect = panel.getBoundingClientRect();
+        if (
+          panelRect.right > controlsRect.right + 0.5 ||
+          panelRect.right > vw + 0.5 ||
+          panel.scrollWidth > panel.clientWidth + 1
+        ) {
+          issues.push(
+            `custom boxes panel overflow (right=${panelRect.right.toFixed(1)}, controlsRight=${controlsRect.right.toFixed(1)}, sw=${panel.scrollWidth}, cw=${panel.clientWidth})`
+          );
+        }
+
+        for (const card of cards) {
+          const cardRect = card.getBoundingClientRect();
+          if (
+            cardRect.right > panelRect.right + 0.5 ||
+            cardRect.right > vw + 0.5 ||
+            card.scrollWidth > card.clientWidth + 1
+          ) {
+            issues.push(
+              `slice card ${card.getAttribute('data-slice-id')} overflow (right=${cardRect.right.toFixed(1)}, panelRight=${panelRect.right.toFixed(1)}, sw=${card.scrollWidth}, cw=${card.clientWidth})`
+            );
+          }
+          for (const child of card.querySelectorAll('input, select, button')) {
+            const cr = child.getBoundingClientRect();
+            if (cr.right > cardRect.right + 0.5 || cr.left < cardRect.left - 0.5) {
+              issues.push(
+                `control <${child.tagName.toLowerCase()}> overflows card ${card.getAttribute('data-slice-id')} (ctrl=${cr.left.toFixed(1)}..${cr.right.toFixed(1)}, card=${cardRect.left.toFixed(1)}..${cardRect.right.toFixed(1)})`
+              );
+            }
+          }
+        }
+        return { issues, cardCount: cards.length };
+      });
+
+      for (const issue of result.issues) {
+        errors.push(`Mobile (${vpLabel}) Custom Boxes [${phase}]: ${issue}`);
+      }
+      return result.cardCount;
+    };
+
+    const initialCount = await checkCustomBoxesBounds('initial');
+    if (initialCount !== 1) {
+      errors.push(`Mobile (${vpLabel}) expected 1 initial custom slice, found ${initialCount}`);
+    }
+
+    await vpPage.getByRole('button', { name: /^Add Slice$/i }).click();
+    const afterAddCount = await checkCustomBoxesBounds('after Add Slice');
+    if (afterAddCount !== 2) {
+      errors.push(`Mobile (${vpLabel}) expected 2 custom slices after Add Slice, found ${afterAddCount}`);
+    }
+
+    if (vp.width === 390) {
+      const controlsEl = vpPage.locator('[data-slicer-controls]');
+      await controlsEl.evaluate((el) => {
+        const y = el.getBoundingClientRect().top + window.scrollY - 76;
+        window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+      });
+      await vpPage.waitForTimeout(200);
+      await vpPage.screenshot({ path: path.join(ARTIFACTS_DIR, 'slicer-custom-boxes-mobile.png'), fullPage: false });
+      saveShotCopy('slicer-custom-boxes-mobile.png');
+    }
+
+    // Verify mobile Tools Menu dropdown fits within viewport
+    await vpPage.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await vpPage.locator('header details summary', { hasText: /Tools Menu/i }).click();
+    const menuCheck = await vpPage.evaluate(() => {
+      const vw = window.innerWidth;
+      const menu = document.querySelector('header details[open] > div');
+      const r = menu ? menu.getBoundingClientRect() : null;
+      return {
+        scrollOverflow: document.documentElement.scrollWidth > vw,
+        menuFound: Boolean(r),
+        menuOutOfBounds: r ? r.left < -0.5 || r.right > vw + 0.5 : true,
+      };
+    });
+    if (menuCheck.scrollOverflow || !menuCheck.menuFound || menuCheck.menuOutOfBounds) {
+      errors.push(`Mobile (${vpLabel}) Tools Menu overflow on /slice-export/: ${JSON.stringify(menuCheck)}`);
+    }
+
+    await vpCtx.close();
+  }
+
   await context.close();
 } finally {
   await browser.close();

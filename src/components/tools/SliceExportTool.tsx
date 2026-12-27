@@ -80,7 +80,7 @@ const SafeNumberInput: React.FC<SafeNumberInputProps> = ({
         }
         setDraft(String(value));
       }}
-      className="comic-input w-full px-1.5 py-0.5 text-xs"
+      className="comic-input min-w-0 w-full px-1.5 py-0.5 text-xs"
     />
   );
 };
@@ -481,14 +481,14 @@ export const SliceExportTool: React.FC = () => {
   const canExportZip = !isExporting && (mode === 'grid' || customSlices.length > 0);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
-        <div className="flex items-center justify-between">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div data-slicer-controls className="comic-card min-w-0 space-y-4 bg-white p-4 sm:p-5 lg:col-span-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-extrabold">Grid Splitter &amp; Icons</h2>
           <button
             type="button"
             onClick={resetSource}
-            className="comic-btn comic-btn-white px-2.5 py-1 text-xs"
+            className="comic-btn comic-btn-white shrink-0 px-2.5 py-1 text-xs"
           >
             New Pic
           </button>
@@ -498,16 +498,16 @@ export const SliceExportTool: React.FC = () => {
           <button
             type="button"
             onClick={() => switchMode('grid')}
-            className={`comic-btn py-2 text-xs ${mode === 'grid' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+            className={`comic-btn min-w-0 px-2.5 py-2 text-xs sm:px-3 ${mode === 'grid' ? 'comic-btn-pink' : 'comic-btn-white'}`}
           >
-            <Grid className="h-3.5 w-3.5" /> Photo Grid
+            <Grid className="h-3.5 w-3.5 shrink-0" /> <span>Photo Grid</span>
           </button>
           <button
             type="button"
             onClick={() => switchMode('custom')}
-            className={`comic-btn py-2 text-xs ${mode === 'custom' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
+            className={`comic-btn min-w-0 px-2.5 py-2 text-xs sm:px-3 ${mode === 'custom' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
           >
-            <Plus className="h-3.5 w-3.5" /> Custom Boxes
+            <Plus className="h-3.5 w-3.5 shrink-0" /> <span>Custom Boxes</span>
           </button>
         </div>
 
@@ -539,7 +539,7 @@ export const SliceExportTool: React.FC = () => {
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label className="text-xs font-extrabold">Rows: {rows}</label>
                 <input
                   type="range"
@@ -550,7 +550,7 @@ export const SliceExportTool: React.FC = () => {
                   className="pig-slider"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="text-xs font-extrabold">Cols: {cols}</label>
                 <input
                   type="range"
@@ -573,7 +573,7 @@ export const SliceExportTool: React.FC = () => {
                 <option value="jpeg">JPEG</option>
                 <option value="webp">WebP</option>
               </select>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[1, 2, 3].map((sc) => {
                   const active = gridScales.includes(sc);
                   return (
@@ -593,17 +593,17 @@ export const SliceExportTool: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#5C3629]">
+          <div data-custom-boxes-panel className="min-w-0 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 text-xs font-bold text-[#5C3629]">
                 Drag on canvas or add slices ({customSlices.length}):
               </p>
               <button
                 type="button"
                 onClick={addCustomSlice}
-                className="comic-btn comic-btn-green px-2.5 py-1 text-xs"
+                className="comic-btn comic-btn-green shrink-0 px-2.5 py-1 text-xs"
               >
-                <Plus className="h-3.5 w-3.5" /> Add Slice
+                <Plus className="h-3.5 w-3.5 shrink-0" /> Add Slice
               </button>
             </div>
 
@@ -612,7 +612,7 @@ export const SliceExportTool: React.FC = () => {
                 No custom slices yet. Click <span className="font-extrabold">+ Add Slice</span> or drag on the canvas to draw one.
               </div>
             ) : (
-              <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+              <div className="max-h-72 space-y-2.5 overflow-x-hidden overflow-y-auto pr-1">
                 {customSlices.map((s) => {
                   const isSelected = s.id === activeSliceId;
                   const scales = normalizeScales(s.scales);
@@ -621,15 +621,16 @@ export const SliceExportTool: React.FC = () => {
                       key={s.id}
                       data-slice-id={s.id}
                       onClick={() => setSelectedSliceId(s.id)}
-                      className={`space-y-2 rounded-xl border-2 p-2.5 text-xs transition-colors ${
+                      className={`min-w-0 space-y-2 rounded-xl border-2 p-2.5 text-xs transition-colors ${
                         isSelected
                           ? 'border-[#FF5470] bg-[#FFF0F6]'
                           : 'border-[#3B1F16] bg-[#FFF9F2]'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="text"
+                          size={1}
                           value={s.name}
                           placeholder="slice_name"
                           aria-label="Slice name"
@@ -639,52 +640,54 @@ export const SliceExportTool: React.FC = () => {
                               prev.map((x) => (x.id === s.id ? { ...x, name: nextName } : x))
                             );
                           }}
-                          className="comic-input min-w-0 flex-1 py-0.5 text-xs"
+                          className="comic-input min-w-0 basis-[110px] flex-1 px-2 py-1 text-xs"
                         />
-                        <select
-                          value={s.format}
-                          aria-label="Slice format"
-                          onChange={(e) => {
-                            const nextFormat = e.target.value as SliceFormat;
-                            setCustomSlices((prev) =>
-                              prev.map((x) => (x.id === s.id ? { ...x, format: nextFormat } : x))
-                            );
-                          }}
-                          className="comic-input py-0.5 text-xs"
-                        >
-                          <option value="png">PNG</option>
-                          <option value="jpeg">JPG</option>
-                          <option value="webp">WebP</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void exportSingleSlice(s);
-                          }}
-                          disabled={isExporting}
-                          aria-label={`Export slice ${s.name || s.id}`}
-                          title="Download this slice"
-                          className="rounded-lg border-2 border-[#3B1F16] bg-white p-1 hover:bg-[#57CC99] disabled:opacity-50"
-                        >
-                          <Download className="h-3.5 w-3.5 text-[#3B1F16]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteCustomSlice(s.id);
-                          }}
-                          aria-label={`Delete slice ${s.name || s.id}`}
-                          title="Delete slice"
-                          className="rounded-lg border-2 border-[#3B1F16] bg-white p-1 hover:bg-[#FFE3EF]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-[#FF5470]" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <select
+                            value={s.format}
+                            aria-label="Slice format"
+                            onChange={(e) => {
+                              const nextFormat = e.target.value as SliceFormat;
+                              setCustomSlices((prev) =>
+                                prev.map((x) => (x.id === s.id ? { ...x, format: nextFormat } : x))
+                              );
+                            }}
+                            className="comic-input px-1.5 py-1 text-xs"
+                          >
+                            <option value="png">PNG</option>
+                            <option value="jpeg">JPG</option>
+                            <option value="webp">WebP</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void exportSingleSlice(s);
+                            }}
+                            disabled={isExporting}
+                            aria-label={`Export slice ${s.name || s.id}`}
+                            title="Download this slice"
+                            className="shrink-0 rounded-lg border-2 border-[#3B1F16] bg-white p-1.5 hover:bg-[#57CC99] disabled:opacity-50"
+                          >
+                            <Download className="h-3.5 w-3.5 text-[#3B1F16]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteCustomSlice(s.id);
+                            }}
+                            aria-label={`Delete slice ${s.name || s.id}`}
+                            title="Delete slice"
+                            className="shrink-0 rounded-lg border-2 border-[#3B1F16] bg-white p-1.5 hover:bg-[#FFE3EF]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[#FF5470]" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-1.5">
-                        <label className="space-y-0.5">
+                      <div className="grid grid-cols-2 gap-1.5 min-[380px]:grid-cols-4">
+                        <label className="min-w-0 space-y-0.5">
                           <span className="block text-[10px] font-extrabold text-[#5C3629]">X</span>
                           <SafeNumberInput
                             value={s.x}
@@ -694,7 +697,7 @@ export const SliceExportTool: React.FC = () => {
                             onCommit={(raw) => updateCustomSliceRect(s.id, 'x', raw)}
                           />
                         </label>
-                        <label className="space-y-0.5">
+                        <label className="min-w-0 space-y-0.5">
                           <span className="block text-[10px] font-extrabold text-[#5C3629]">Y</span>
                           <SafeNumberInput
                             value={s.y}
@@ -704,7 +707,7 @@ export const SliceExportTool: React.FC = () => {
                             onCommit={(raw) => updateCustomSliceRect(s.id, 'y', raw)}
                           />
                         </label>
-                        <label className="space-y-0.5">
+                        <label className="min-w-0 space-y-0.5">
                           <span className="block text-[10px] font-extrabold text-[#5C3629]">W</span>
                           <SafeNumberInput
                             value={s.w}
@@ -714,7 +717,7 @@ export const SliceExportTool: React.FC = () => {
                             onCommit={(raw) => updateCustomSliceRect(s.id, 'w', raw)}
                           />
                         </label>
-                        <label className="space-y-0.5">
+                        <label className="min-w-0 space-y-0.5">
                           <span className="block text-[10px] font-extrabold text-[#5C3629]">H</span>
                           <SafeNumberInput
                             value={s.h}
@@ -726,11 +729,11 @@ export const SliceExportTool: React.FC = () => {
                         </label>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-bold text-[#5C3629]">
                           {s.w}×{s.h}px
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {[1, 2, 3].map((sc) => {
                             const active = scales.includes(sc);
                             return (
@@ -772,12 +775,12 @@ export const SliceExportTool: React.FC = () => {
           disabled={!canExportZip}
           className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
         >
-          <Archive className="h-4 w-4" />{' '}
+          <Archive className="h-4 w-4 shrink-0" />{' '}
           {isExporting ? 'Saving Pieces...' : 'Save All Pieces as ZIP'}
         </button>
 
         {statusMessage && (
-          <p role="status" className="rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] px-3 py-1.5 text-xs font-bold text-[#3B1F16]">
+          <p role="status" className="break-words rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] px-3 py-1.5 text-xs font-bold text-[#3B1F16]">
             {statusMessage}
           </p>
         )}
@@ -792,46 +795,46 @@ export const SliceExportTool: React.FC = () => {
               type="button"
               onClick={() => void exportProFormat('psd')}
               disabled={isExporting}
-              className="comic-btn comic-btn-white py-2 text-xs"
+              className="comic-btn comic-btn-white min-w-0 px-2.5 py-2 text-center text-xs sm:px-3"
             >
-              <Download className="h-3.5 w-3.5" /> Photoshop PSD
+              <Download className="h-3.5 w-3.5 shrink-0" /> <span>Photoshop PSD</span>
             </button>
             <button
               type="button"
               onClick={() => void exportProFormat('tiff')}
               disabled={isExporting}
-              className="comic-btn comic-btn-white py-2 text-xs"
+              className="comic-btn comic-btn-white min-w-0 px-2.5 py-2 text-center text-xs sm:px-3"
             >
-              <Download className="h-3.5 w-3.5" /> Print TIFF
+              <Download className="h-3.5 w-3.5 shrink-0" /> <span>Print TIFF</span>
             </button>
             <button
               type="button"
               onClick={() => void exportProFormat('pdf')}
               disabled={isExporting}
-              className="comic-btn comic-btn-white py-2 text-xs"
+              className="comic-btn comic-btn-white min-w-0 px-2.5 py-2 text-center text-xs sm:px-3"
             >
-              <Download className="h-3.5 w-3.5" /> Printable PDF
+              <Download className="h-3.5 w-3.5 shrink-0" /> <span>Printable PDF</span>
             </button>
             <button
               type="button"
               onClick={() => void exportProFormat('favicon-pack')}
               disabled={isExporting}
-              className="comic-btn comic-btn-green py-2 text-xs"
+              className="comic-btn comic-btn-green min-w-0 px-2.5 py-2 text-center text-xs sm:px-3"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Website Icon Pack
+              <Sparkles className="h-3.5 w-3.5 shrink-0" /> <span>Website Icon Pack</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* Interactive Slice Canvas */}
-      <div className="comic-card bg-white p-4 lg:col-span-7">
+      <div className="comic-card min-w-0 bg-white p-3.5 sm:p-4 lg:col-span-7">
         <p className="mb-2 text-xs font-extrabold text-[#5C3629]">
           {mode === 'grid'
             ? 'Drag any dashed pink line to adjust your grid squares!'
             : 'Click and drag on the picture to draw a cutout box, or tap any box to edit it!'}
         </p>
-        <div className="checkerboard-bg flex items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] p-3">
+        <div className="checkerboard-bg flex items-center justify-center overflow-hidden rounded-2xl border-[2.5px] border-[#3B1F16] p-2 sm:p-3">
           <canvas
             ref={viewRef}
             onPointerDown={(e) => {
@@ -956,7 +959,7 @@ export const SliceExportTool: React.FC = () => {
               drawStartRef.current = null;
               setDraftRect(null);
             }}
-            className="max-h-[480px] max-w-full cursor-crosshair touch-none rounded-lg"
+            className="h-auto max-h-[480px] max-w-full cursor-crosshair touch-none rounded-lg"
           />
         </div>
       </div>
