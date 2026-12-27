@@ -177,6 +177,37 @@ import {
 } from './brush/projectPersistence';
 import { toroidalOffset } from '@/lib/engines/seamlessTile';
 import { compositeDocumentToBitmap } from './compositor/canvas2dCompositor';
+import {
+  createColorReplacementRule,
+  evaluateTextLayerContrast,
+  listVisibleTextLayers,
+  type ExtractedSwatch,
+  type TextContrastAuditItem,
+} from './superpowers/colorIntel';
+import {
+  applyMacroToDocument,
+  createEmptyMacroRecipe,
+  createMacroStep,
+  parseMacroRecipe,
+  runBatchMacroExport,
+  serializeMacroRecipe,
+  type BatchPhotoInput,
+} from './superpowers/macroEngine';
+import {
+  buildMultiCropZipPack,
+  getDefaultFocalPoint,
+  getMultiCropPreset,
+  type MultiCropRatioId,
+} from './superpowers/multiCrop';
+import type {
+  ColorProofingMode,
+  ColorReplacementRule,
+  MacroStep,
+  MacroStepKind,
+  MultiCropFocalPoint,
+  SafeZoneOverlayId,
+  StudioMacroRecipe,
+} from './types';
 
 export interface SplitViewState {
   enabled: boolean;
@@ -285,6 +316,12 @@ export interface StudioUISnapshot {
   inlineTextEditLayerId: string | null;
   shapeToolPreset: VectorShapePayload['shapeType'];
   customFontFamilies: ReadonlyArray<string>;
+  // Phase 8: Beyond-Photoshop Superpowers
+  extractedPalette: ReadonlyArray<ExtractedSwatch>;
+  paletteBusy: boolean;
+  macroRecording: boolean;
+  recordingDraft: StudioMacroRecipe | null;
+  multiCropModalOpen: boolean;
 }
 
 function deepCloneDoc(doc: StudioDocument): StudioDocument {
@@ -324,6 +361,9 @@ function createEmptyDocument(opts: {
     seamlessWrap: { enabled: false, previewMode: 'grid' },
     colorProofing: 'none',
     safeZoneOverlay: 'none',
+    colorReplacements: [],
+    multiCropFocals: {},
+    savedMacros: [],
     snapshots: [],
   };
 }
@@ -485,6 +525,12 @@ export class StudioEngine {
   private seamOverlapPercent = 18;
   private seamLightingStrength = 0.85;
   private seamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  // Phase 8: Beyond-Photoshop Superpowers state
+  private extractedPalette: ExtractedSwatch[] = [];
+  private paletteBusy = false;
+  private macroRecording = false;
+  private recordingDraft: StudioMacroRecipe | null = null;
+  private multiCropModalOpen = false;
 
   constructor(preferWebGL2 = true) {
     registerPhase1Defaults();
@@ -757,6 +803,11 @@ export class StudioEngine {
       inlineTextEditLayerId: this.inlineTextEditLayerId,
       shapeToolPreset: this.shapeToolPreset,
       customFontFamilies: listCustomFonts().map((f) => f.familyName),
+      extractedPalette: this.extractedPalette,
+      paletteBusy: this.paletteBusy,
+      macroRecording: this.macroRecording,
+      recordingDraft: this.recordingDraft ? { ...this.recordingDraft, steps: [...this.recordingDraft.steps] } : null,
+      multiCropModalOpen: this.multiCropModalOpen,
     };
     return this.cachedSnapshot;
   };
@@ -1194,6 +1245,11 @@ export class StudioEngine {
     this.setSelectionInternal(null);
     this.resizeCanvasModalOpen = false;
     this.fitToViewport();
+    this.recordMacroStepIfActive('resize-canvas', `Resize Canvas (${nw}×${nh}px)`, {
+      width: nw,
+      height: nh,
+      scaleLayers,
+    });
     this.statusMessage = `Canvas resized to ${nw}×${nh}px!`;
     this.emitUiChange();
   }
@@ -1276,6 +1332,10 @@ export class StudioEngine {
     this.setSelectionInternal(null);
     this.activeTool = 'move';
     this.fitToViewport();
+    this.recordMacroStepIfActive('crop-aspect', `Crop Aspect (${this.doc.width}×${this.doc.height})`, {
+      ratioW: this.doc.width,
+      ratioH: this.doc.height,
+    });
     this.statusMessage = `Cropped canvas to ${this.doc.width}×${this.doc.height}px!`;
     this.emitUiChange();
   }
@@ -1671,6 +1731,33 @@ export class StudioEngine {
       }
     });
     this.activeLayerId = created.id;
+    if (created.kind === 'text' && created.text) {
+      this.recordMacroStepIfActive('add-text-watermark', `Add Text "${created.text.text}"`, {
+        name: created.name,
+        text: created.text.text,
+        fontSize: created.text.fontSize,
+        fillColor: created.text.fillColor,
+        strokeColor: created.text.strokeColor,
+        strokeWidth: created.text.strokeWidth,
+        position: 'center',
+        opacity: created.opacity,
+      });
+    } else if (created.kind === 'vector' && created.vector) {
+      this.recordMacroStepIfActive('add-shape-badge', `Add ${created.name}`, {
+        name: created.name,
+        shapeType: created.vector.shapeType,
+        fillColor: created.vector.fillColor,
+        strokeColor: created.vector.strokeColor,
+        sizeRatio: 0.24,
+        position: 'center',
+      });
+    } else if (created.kind === 'adjustment' && created.adjustment) {
+      this.recordMacroStepIfActive('add-adjustment', `Add ${created.name}`, {
+        name: created.name,
+        adjustment: created.adjustment,
+        opacity: created.opacity,
+      });
+    }
     this.statusMessage = `Added "${created.name}" to your layer stack!`;
     this.emitUiChange();
   }
@@ -2131,6 +2218,10 @@ export class StudioEngine {
       patch.fillOpacity = preset.fillOpacity;
     }
     this.updateLayer(layerId, patch, true, `Applied "${preset.label}" fx to ${layer.name}`);
+    this.recordMacroStepIfActive('apply-layer-style', `Apply "${preset.label}" Style (fx)`, {
+      presetId: preset.id,
+      styles: preset.styles,
+    });
     this.statusMessage = `Applied "${preset.label}" effect to "${layer.name}"!`;
     this.emitUiChange();
   }
@@ -2181,6 +2272,11 @@ export class StudioEngine {
       }
     });
     this.activeLayerId = created.id;
+    this.recordMacroStepIfActive('add-adjustment', `Add ${label} Adjustment`, {
+      name: created.name,
+      adjustment: created.adjustment,
+      opacity: created.opacity,
+    });
     this.statusMessage = `Added "${label}" non-destructive adjustment layer!`;
     this.emitUiChange();
     return created;
@@ -2293,6 +2389,11 @@ export class StudioEngine {
     const meta = getSmartFilterMeta(kind);
     const nextFilters = [...(layer.smartFilters ?? []), node];
     this.updateLayer(layerId, { smartFilters: nextFilters }, true, `Added ${meta.shortLabel} Filter to ${layer.name}`);
+    this.recordMacroStepIfActive('add-smart-filter', `Add ${meta.label} Filter`, {
+      filterKind: kind,
+      filterParams: node.params,
+      opacity: node.opacity,
+    });
     this.statusMessage = `Attached "${meta.label}" Smart Filter to "${layer.name}"!`;
     this.emitUiChange();
     return node;
@@ -5302,6 +5403,14 @@ export class StudioEngine {
         guides: Array.isArray(loadedDoc.guides) ? loadedDoc.guides : [],
         gridConfig: loadedDoc.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
         rulerUnit: loadedDoc.rulerUnit ?? 'px',
+        colorProofing: loadedDoc.colorProofing ?? 'none',
+        safeZoneOverlay: loadedDoc.safeZoneOverlay ?? 'none',
+        colorReplacements: Array.isArray(loadedDoc.colorReplacements) ? loadedDoc.colorReplacements : [],
+        multiCropFocals:
+          loadedDoc.multiCropFocals && typeof loadedDoc.multiCropFocals === 'object'
+            ? loadedDoc.multiCropFocals
+            : {},
+        savedMacros: Array.isArray(loadedDoc.savedMacros) ? loadedDoc.savedMacros : [],
       };
       this.hydrateBrushAssetsFromDoc();
     } else if (Array.isArray(parsed.layers)) {
@@ -6198,6 +6307,7 @@ export class StudioEngine {
     try {
       const sampleDoc: StudioDocument = {
         ...this.doc,
+        colorProofing: 'none',
         layersById: {
           ...this.doc.layersById,
           [layerId]: { ...layer, visible: false },
@@ -6484,12 +6594,495 @@ export class StudioEngine {
         guides: Array.isArray(loaded.guides) ? loaded.guides : [],
         gridConfig: loaded.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
         rulerUnit: loaded.rulerUnit ?? 'px',
+        colorProofing: loaded.colorProofing ?? 'none',
+        safeZoneOverlay: loaded.safeZoneOverlay ?? 'none',
+        colorReplacements: Array.isArray(loaded.colorReplacements) ? loaded.colorReplacements : [],
+        multiCropFocals:
+          loaded.multiCropFocals && typeof loaded.multiCropFocals === 'object'
+            ? loaded.multiCropFocals
+            : {},
+        savedMacros: Array.isArray(loaded.savedMacros) ? loaded.savedMacros : [],
       };
       this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
       this.history.init(this.doc);
       this.requestRender(false);
       this.emitUiChange();
     }
+  }
+
+  // =========================================================================
+  // Phase 8: Beyond-Photoshop Superpowers
+  //   1) Color Intelligence (Palette, Live Color Replace, CVD & WCAG Audit)
+  //   2) 1-Click Macro / Recipe Recorder, .pigrecipe.json & Batch ZIP Replay
+  //   3) Multi-Ratio Social & Print Safe-Zones + 1-Click Multi-Crop ZIP Pack
+  // =========================================================================
+
+  public async extractPalette(count = 6): Promise<ExtractedSwatch[]> {
+    this.paletteBusy = true;
+    this.emitUiChange();
+    try {
+      let bmp: RawBitmap;
+      if (typeof document !== 'undefined') {
+        const comp = this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+        // Downsample very large 4K canvases to max 360px wide for instant Worker transfer
+        const maxSide = 360;
+        if (comp.width > maxSide || comp.height > maxSide) {
+          const ratio = Math.min(maxSide / comp.width, maxSide / comp.height);
+          const sw = Math.max(1, Math.round(comp.width * ratio));
+          const sh = Math.max(1, Math.round(comp.height * ratio));
+          const small = document.createElement('canvas');
+          small.width = sw;
+          small.height = sh;
+          small.getContext('2d')!.drawImage(comp, 0, 0, sw, sh);
+          bmp = canvasToBitmap(small);
+        } else {
+          bmp = canvasToBitmap(comp);
+        }
+      } else {
+        bmp = compositeDocumentToBitmap(this.doc, this.tileStore, this.assetStore);
+      }
+
+      const { swatches, durationMs } = await this.workerClient.runExtractPalette(bmp, count);
+      this.extractedPalette = swatches;
+      this.paletteBusy = false;
+      this.statusMessage =
+        swatches.length > 0
+          ? `Found ${swatches.length} dominant colors in ${durationMs}ms — click any swatch to copy or live-swap!`
+          : 'Canvas is currently empty — add a photo or shape to extract colors!';
+      this.emitUiChange();
+      return swatches;
+    } catch (err) {
+      this.paletteBusy = false;
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = 'Could not extract palette right now — try again!';
+      }
+      this.emitUiChange();
+      return this.extractedPalette;
+    }
+  }
+
+  public addColorReplacement(
+    sourceHex: string,
+    targetHex = '#38BDF8',
+    tolerance = 28,
+    softness = 22
+  ): ColorReplacementRule {
+    const rule = createColorReplacementRule(sourceHex, targetHex, tolerance, softness);
+    this.commitDoc(`Color Swap (${rule.sourceHex} → ${rule.targetHex})`, (draft) => {
+      draft.colorReplacements = [...(draft.colorReplacements ?? []), rule];
+    });
+    this.recordMacroStepIfActive('add-color-swap', `Swap ${rule.sourceHex} → ${rule.targetHex}`, {
+      sourceHex: rule.sourceHex,
+      targetHex: rule.targetHex,
+      tolerance: rule.tolerance,
+      softness: rule.softness,
+      preserveLuminance: rule.preserveLuminance,
+    });
+    this.statusMessage = `Live-swapping ${rule.sourceHex} → ${rule.targetHex} non-destructively!`;
+    this.emitUiChange();
+    return rule;
+  }
+
+  public updateColorReplacement(
+    ruleId: string,
+    patch: Partial<ColorReplacementRule>,
+    recordHistory = false
+  ): void {
+    const current = this.doc.colorReplacements ?? [];
+    if (!current.some((r) => r.id === ruleId)) return;
+    const applyPatch = (draft: StudioDocument) => {
+      draft.colorReplacements = (draft.colorReplacements ?? []).map((r) =>
+        r.id === ruleId ? { ...r, ...patch } : r
+      );
+    };
+    if (recordHistory) {
+      this.commitDoc('Updated Live Color Swap', applyPatch);
+    } else {
+      const next = deepCloneDoc(this.doc);
+      applyPatch(next);
+      this.doc = next;
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.requestRender(true);
+    }
+    this.emitUiChange();
+  }
+
+  public removeColorReplacement(ruleId: string): void {
+    const current = this.doc.colorReplacements ?? [];
+    if (!current.some((r) => r.id === ruleId)) return;
+    this.commitDoc('Removed Live Color Swap', (draft) => {
+      draft.colorReplacements = (draft.colorReplacements ?? []).filter((r) => r.id !== ruleId);
+    });
+    this.statusMessage = 'Removed color swap rule — original colors restored!';
+    this.emitUiChange();
+  }
+
+  public clearColorReplacements(): void {
+    if (!this.doc.colorReplacements || this.doc.colorReplacements.length === 0) return;
+    this.commitDoc('Cleared All Color Swaps', (draft) => {
+      draft.colorReplacements = [];
+    });
+    this.statusMessage = 'Cleared all live color swaps!';
+    this.emitUiChange();
+  }
+
+  public setColorProofing(mode: ColorProofingMode): void {
+    if (this.doc.colorProofing === mode) return;
+    this.doc = { ...this.doc, colorProofing: mode };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.statusMessage =
+      mode === 'none'
+        ? 'Back to Normal Vision (full original colors).'
+        : `Previewing ${mode} colorblindness live — your exported files always stay full color!`;
+    this.requestRender(false);
+    this.emitUiChange();
+  }
+
+  public auditAllTextContrast(): TextContrastAuditItem[] {
+    const textLayers = listVisibleTextLayers(this.doc);
+    const items: TextContrastAuditItem[] = [];
+    for (const layer of textLayers) {
+      const backdropHex = this.sampleTextBackdropColor(layer.id);
+      const item = evaluateTextLayerContrast(layer, backdropHex);
+      if (item) items.push(item);
+    }
+    return items;
+  }
+
+  public autoFixTextLayerContrast(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.kind !== 'text' || !layer.text || isLayerLocked(layer)) return;
+    const backdropHex = this.sampleTextBackdropColor(layerId);
+    const audit = evaluateTextLayerContrast(layer, backdropHex);
+    if (!audit) return;
+    this.updateLayer(
+      layerId,
+      {
+        text: {
+          ...layer.text,
+          fillColor: audit.suggestedFillColor,
+          strokeColor: audit.suggestedStrokeColor,
+          strokeWidth: Math.max(layer.text.strokeWidth ?? 0, 4),
+        },
+      },
+      true,
+      `Auto-Fixed Contrast on ${layer.name}`
+    );
+    this.statusMessage = `Boosted "${layer.name}" readability to ${audit.suggestedRatio.toFixed(1)}:1!`;
+    this.emitUiChange();
+  }
+
+  public autoFixAllLowContrastText(): number {
+    const audits = this.auditAllTextContrast().filter((a) => !a.wcag.aaNormal);
+    if (audits.length === 0) return 0;
+    this.commitDoc(`Fixed Contrast on ${audits.length} Text Layer${audits.length === 1 ? '' : 's'}`, (draft) => {
+      for (const a of audits) {
+        const l = draft.layersById[a.layerId];
+        if (!l || l.kind !== 'text' || !l.text || isLayerLocked(l)) continue;
+        l.text = {
+          ...l.text,
+          fillColor: a.suggestedFillColor,
+          strokeColor: a.suggestedStrokeColor,
+          strokeWidth: Math.max(l.text.strokeWidth ?? 0, 4),
+        };
+      }
+    });
+    for (const a of audits) this.compositor.invalidateLayer(a.layerId);
+    this.statusMessage = `Auto-fixed readability on ${audits.length} low-contrast text layer${audits.length === 1 ? '' : 's'}!`;
+    this.emitUiChange();
+    return audits.length;
+  }
+
+  // --- Phase 8: 1-Click Macro / Recipe Recorder & Batch Replay ---
+
+  public startMacroRecording(name?: string): void {
+    const nextNum = (this.doc.savedMacros?.length ?? 0) + 1;
+    this.macroRecording = true;
+    this.recordingDraft = createEmptyMacroRecipe(name?.trim() || `My Recipe #${nextNum}`);
+    this.statusMessage = 'Recording your edits into a reusable Macro Recipe — apply adjustments, filters, styles, swaps, or text!';
+    this.emitUiChange();
+  }
+
+  public recordMacroStepIfActive(
+    kind: MacroStepKind,
+    label: string,
+    params: Record<string, unknown>
+  ): void {
+    if (!this.macroRecording || !this.recordingDraft) return;
+    const step = createMacroStep(kind, label, params);
+    this.recordingDraft = {
+      ...this.recordingDraft,
+      steps: [...this.recordingDraft.steps, step],
+    };
+  }
+
+  public updateRecordingDraftName(name: string): void {
+    if (!this.recordingDraft) return;
+    this.recordingDraft = { ...this.recordingDraft, name };
+    this.emitUiChange();
+  }
+
+  public stopMacroRecording(saveToDoc = true): StudioMacroRecipe | null {
+    const finished = this.recordingDraft;
+    this.macroRecording = false;
+    this.recordingDraft = null;
+    if (finished && saveToDoc && finished.steps.length > 0) {
+      this.saveMacroRecipe(finished);
+      this.statusMessage = `Saved Macro Recipe "${finished.name}" (${finished.steps.length} steps)!`;
+      this.emitUiChange();
+      return finished;
+    }
+    this.statusMessage = finished && finished.steps.length === 0
+      ? 'Stopped recording (no steps recorded yet).'
+      : 'Stopped Macro recording.';
+    this.emitUiChange();
+    return finished;
+  }
+
+  public cancelMacroRecording(): void {
+    this.macroRecording = false;
+    this.recordingDraft = null;
+    this.statusMessage = 'Cancelled Macro recording.';
+    this.emitUiChange();
+  }
+
+  public saveMacroRecipe(recipe: StudioMacroRecipe): void {
+    const cloned = JSON.parse(JSON.stringify(recipe)) as StudioMacroRecipe;
+    const existing = this.doc.savedMacros ?? [];
+    const idx = existing.findIndex((m) => m.id === cloned.id);
+    const nextMacros =
+      idx >= 0 ? existing.map((m, i) => (i === idx ? cloned : m)) : [cloned, ...existing];
+    this.doc = { ...this.doc, savedMacros: nextMacros };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.emitUiChange();
+  }
+
+  public deleteSavedMacro(recipeId: string): void {
+    const existing = this.doc.savedMacros ?? [];
+    if (!existing.some((m) => m.id === recipeId)) return;
+    this.doc = { ...this.doc, savedMacros: existing.filter((m) => m.id !== recipeId) };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.statusMessage = 'Deleted saved Macro Recipe.';
+    this.emitUiChange();
+  }
+
+  private mutateRecipeSteps(
+    recipeId: string | 'draft',
+    mutator: (steps: MacroStep[]) => MacroStep[]
+  ): void {
+    if (recipeId === 'draft') {
+      if (!this.recordingDraft) return;
+      this.recordingDraft = {
+        ...this.recordingDraft,
+        steps: mutator([...this.recordingDraft.steps]),
+      };
+      this.emitUiChange();
+      return;
+    }
+    const existing = this.doc.savedMacros ?? [];
+    const target = existing.find((m) => m.id === recipeId);
+    if (!target) return;
+    const updated: StudioMacroRecipe = {
+      ...target,
+      steps: mutator([...target.steps]),
+    };
+    this.saveMacroRecipe(updated);
+  }
+
+  public addManualMacroStep(recipeId: string | 'draft', step: MacroStep): void {
+    this.mutateRecipeSteps(recipeId, (steps) => [...steps, step]);
+  }
+
+  public updateMacroStep(
+    recipeId: string | 'draft',
+    stepId: string,
+    patch: Partial<MacroStep>
+  ): void {
+    this.mutateRecipeSteps(recipeId, (steps) =>
+      steps.map((s) => (s.id === stepId ? { ...s, ...patch } : s))
+    );
+  }
+
+  public moveMacroStep(
+    recipeId: string | 'draft',
+    stepId: string,
+    direction: 'up' | 'down'
+  ): void {
+    this.mutateRecipeSteps(recipeId, (steps) => {
+      const idx = steps.findIndex((s) => s.id === stepId);
+      if (idx < 0) return steps;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= steps.length) return steps;
+      const next = [...steps];
+      const tmp = next[idx];
+      next[idx] = next[swapIdx];
+      next[swapIdx] = tmp;
+      return next;
+    });
+  }
+
+  public deleteMacroStep(recipeId: string | 'draft', stepId: string): void {
+    this.mutateRecipeSteps(recipeId, (steps) => steps.filter((s) => s.id !== stepId));
+  }
+
+  public exportMacroRecipeFile(recipe: StudioMacroRecipe): void {
+    const jsonText = serializeMacroRecipe(recipe);
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    const slug = (recipe.name || 'recipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'recipe';
+    downloadBlob(blob, `${slug}.pigrecipe.json`);
+    this.statusMessage = `Exported "${recipe.name}" as ${slug}.pigrecipe.json!`;
+    this.emitUiChange();
+  }
+
+  public importMacroRecipeJson(jsonText: string): StudioMacroRecipe {
+    const parsed = parseMacroRecipe(jsonText);
+    // Ensure unique ID so importing twice never overwrites silently
+    const unique: StudioMacroRecipe = { ...parsed, id: makeStudioId('macro') };
+    this.saveMacroRecipe(unique);
+    this.statusMessage = `Imported recipe "${unique.name}" (${unique.steps.length} steps)!`;
+    this.emitUiChange();
+    return unique;
+  }
+
+  public replayMacro(recipe: StudioMacroRecipe): number {
+    let applied = 0;
+    let lastCreated: string | null = null;
+    this.commitDoc(`Replayed Recipe: ${recipe.name}`, (draft) => {
+      const res = applyMacroToDocument(draft, recipe);
+      applied = res.appliedSteps;
+      lastCreated = res.lastCreatedLayerId;
+    });
+    if (lastCreated && this.doc.layersById[lastCreated]) {
+      this.activeLayerId = lastCreated;
+    }
+    this.statusMessage = `Replayed "${recipe.name}" (${applied} step${applied === 1 ? '' : 's'}) in 1 click — Ctrl+Z undoes the whole recipe!`;
+    this.emitUiChange();
+    return applied;
+  }
+
+  public async batchApplyMacroToFiles(
+    files: File[],
+    recipe: StudioMacroRecipe,
+    format: 'png' | 'jpeg' | 'webp' = 'png',
+    quality = 0.92,
+    onProgress?: (done: number, total: number, currentFile: string) => void
+  ): Promise<number> {
+    if (files.length === 0) return 0;
+    const inputs: BatchPhotoInput[] = [];
+    for (const file of files) {
+      try {
+        const img = await loadImageFromBlob(file);
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || img.width;
+        c.height = img.naturalHeight || img.height;
+        c.getContext('2d')!.drawImage(img, 0, 0);
+        inputs.push({ name: file.name, canvas: c });
+      } catch {
+        // Skip unreadable files gracefully
+      }
+    }
+    if (inputs.length === 0) {
+      this.statusMessage = 'Could not read any of the dropped photos — try PNG, JPG, or WebP!';
+      this.emitUiChange();
+      return 0;
+    }
+
+    const res = await runBatchMacroExport(
+      inputs,
+      recipe,
+      (doc, tileStore, assetStore) => this.compositor.renderFullResolution(doc, tileStore, assetStore),
+      { format, quality, onProgress }
+    );
+    const slug = (recipe.name || 'batch').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'batch';
+    downloadBlob(bytesToBlob(res.zipBytes, 'application/zip'), `${slug}-batch-${res.processedCount}-photos.zip`);
+    this.statusMessage = `Batch-applied "${recipe.name}" to ${res.processedCount} photo${res.processedCount === 1 ? '' : 's'} & downloaded ZIP!`;
+    this.emitUiChange();
+    return res.processedCount;
+  }
+
+  // --- Phase 8: Multi-Ratio Social & Print Safe-Zone Overlays + Multi-Crop ZIP Pack ---
+
+  public setSafeZoneOverlay(mode: SafeZoneOverlayId): void {
+    if (this.doc.safeZoneOverlay === mode) return;
+    this.doc = { ...this.doc, safeZoneOverlay: mode };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    const preset = getMultiCropPreset(mode);
+    this.statusMessage = preset
+      ? `Safe-Zone Overlay ON: ${preset.name} (${preset.targetWidth}×${preset.targetHeight}px)`
+      : 'Safe-Zone Overlay hidden.';
+    this.emitUiChange();
+  }
+
+  public getMultiCropFocal(ratioId: MultiCropRatioId): MultiCropFocalPoint {
+    return this.doc.multiCropFocals?.[ratioId] ?? getDefaultFocalPoint();
+  }
+
+  public setMultiCropFocal(
+    ratioId: MultiCropRatioId,
+    focal: MultiCropFocalPoint,
+    commitHistory = false
+  ): void {
+    const clamped: MultiCropFocalPoint = {
+      x: Math.max(0, Math.min(1, +focal.x.toFixed(4))),
+      y: Math.max(0, Math.min(1, +focal.y.toFixed(4))),
+    };
+    const applyPatch = (draft: StudioDocument) => {
+      draft.multiCropFocals = {
+        ...(draft.multiCropFocals ?? {}),
+        [ratioId]: clamped,
+      };
+    };
+    if (commitHistory) {
+      this.commitDoc(`Framed ${ratioId} Focal Point`, applyPatch);
+    } else {
+      const next = deepCloneDoc(this.doc);
+      applyPatch(next);
+      this.doc = next;
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    }
+    this.emitUiChange();
+  }
+
+  public resetMultiCropFocals(): void {
+    this.commitDoc('Reset All Multi-Crop Focal Points', (draft) => {
+      draft.multiCropFocals = {};
+    });
+    this.statusMessage = 'Reset all social & print focal points back to center!';
+    this.emitUiChange();
+  }
+
+  public setMultiCropModalOpen(open: boolean): void {
+    this.multiCropModalOpen = open;
+    this.emitUiChange();
+  }
+
+  public renderFullResolutionForExport(): HTMLCanvasElement {
+    return this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+  }
+
+  public async exportMultiCropPack(
+    ratioIds: MultiCropRatioId[],
+    format: 'png' | 'jpeg' | 'webp' = 'png',
+    quality = 0.92
+  ): Promise<number> {
+    if (ratioIds.length === 0) return 0;
+    const comp = this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+    const res = await buildMultiCropZipPack({
+      docName: this.doc.name || 'pigture-studio',
+      ratioIds,
+      focals: this.doc.multiCropFocals ?? {},
+      format,
+      quality,
+      srcCanvas: comp,
+    });
+    const slug = (this.doc.name || 'pigture').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pigture';
+    downloadBlob(
+      bytesToBlob(res.zipBytes, 'application/zip'),
+      `${slug}-multi-crop-pack-${res.entries.length}-ratios.zip`
+    );
+    this.statusMessage = `Exported ${res.entries.length} full-resolution social & print crops in 1 ZIP!`;
+    this.emitUiChange();
+    return res.entries.length;
   }
 
   // --- Command Palette Dispatcher ---
@@ -6822,6 +7415,26 @@ export class StudioEngine {
       case 'wrap.auto-repair':
         this.setActiveInspectorTab('wrap');
         void this.runAutoSeamRepair();
+        return;
+      case 'superpowers.extract-palette':
+        this.setActiveInspectorTab('color-intel');
+        void this.extractPalette(6);
+        return;
+      case 'superpowers.cvd-deuteranopia':
+        this.setActiveInspectorTab('color-intel');
+        this.setColorProofing('deuteranopia');
+        return;
+      case 'superpowers.cvd-reset':
+        this.setColorProofing('none');
+        return;
+      case 'superpowers.macros':
+        this.setActiveInspectorTab('macros');
+        return;
+      case 'superpowers.safe-zones-reels':
+        this.setSafeZoneOverlay(this.doc.safeZoneOverlay === 'reels-9x16' ? 'none' : 'reels-9x16');
+        return;
+      case 'superpowers.multi-crop':
+        this.setMultiCropModalOpen(true);
         return;
       default:
         this.emitUiChange();

@@ -633,6 +633,20 @@ export function registerPhase1Defaults(): void {
     order: 20,
   });
   panelRegistry.register({
+    id: 'color-intel',
+    label: 'Color Intel (Palette, Swap, CVD & WCAG)',
+    shortLabel: 'Colors',
+    description: '1-click palette extractor, live color replacement, colorblindness simulator & text WCAG checker',
+    order: 24,
+  });
+  panelRegistry.register({
+    id: 'macros',
+    label: 'Macro Recipes & Batch Replay',
+    shortLabel: 'Macros',
+    description: 'Record edits into portable .pigrecipe.json files, replay or batch-apply to multiple photos',
+    order: 26,
+  });
+  panelRegistry.register({
     id: 'looks',
     label: 'A/B/C Looks',
     shortLabel: 'Looks',
@@ -1331,6 +1345,49 @@ export function registerPhase1Defaults(): void {
       subtitle: 'Flatten lighting & smooth tile borders automatically in Web Worker',
       category: 'Document',
       keywords: ['seam', 'repair', 'auto fix', 'seamless', 'tile', 'pattern'],
+    },
+    // --- Phase 8: Beyond-Photoshop Superpowers Commands ---
+    {
+      id: 'superpowers.extract-palette',
+      label: '1-Click Dominant Color Palette Extractor',
+      subtitle: 'Find dominant colors, copy Hex or CSS variables & live-swap any swatch',
+      category: 'Looks',
+      keywords: ['palette', 'dominant', 'colors', 'swatches', 'hex', 'css variables', 'extract', 'brand'],
+    },
+    {
+      id: 'superpowers.cvd-deuteranopia',
+      label: 'Preview Colorblindness: Deuteranopia (Green-Blind)',
+      subtitle: 'Live viewport-only vision check — exported photos stay full color',
+      category: 'View',
+      keywords: ['colorblind', 'cvd', 'accessibility', 'deuteranopia', 'protanopia', 'tritanopia', 'achromatopsia', 'proof'],
+    },
+    {
+      id: 'superpowers.cvd-reset',
+      label: 'Reset Colorblindness Preview to Normal Vision',
+      subtitle: 'Turn off viewport colorblindness simulation',
+      category: 'View',
+      keywords: ['normal vision', 'reset colorblind', 'cvd off', 'proofing'],
+    },
+    {
+      id: 'superpowers.macros',
+      label: 'Open Macro Recipe Recorder & Batch Photo Replay',
+      subtitle: 'Record edits, replay starter looks, import/export .pigrecipe.json & batch ZIP',
+      category: 'Looks',
+      keywords: ['macro', 'recipe', 'record', 'replay', 'batch', 'automate', 'pigrecipe', 'starter'],
+    },
+    {
+      id: 'superpowers.safe-zones-reels',
+      label: 'Toggle 9:16 Reels / TikTok Safe-Zone Overlay',
+      subtitle: 'See top, bottom & right-rail social UI danger zones live on canvas',
+      category: 'View',
+      keywords: ['safe zone', 'reels', 'tiktok', 'shorts', '9:16', 'instagram', 'youtube', 'print bleed', 'overlay'],
+    },
+    {
+      id: 'superpowers.multi-crop',
+      label: '1-Click Multi-Crop Export Pack (Social & Print ZIP)',
+      subtitle: 'Frame focal points for 9:16, 4:5, 1:1, 16:9 & Print Bleed and export one ZIP',
+      category: 'Export',
+      keywords: ['multi crop', 'export pack', 'zip', 'social', 'reels', 'youtube', 'instagram', 'print bleed', 'focal'],
     },
   ];
   builtinCommands.forEach((c) => commandRegistry.register(c));

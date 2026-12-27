@@ -3,8 +3,10 @@
 import type { WorkerInboundMessage, WorkerOutboundMessage } from './protocol';
 import { executeWorkerTask } from './taskRunner';
 import { registerPhase5WorkerHandlers } from '../brush/retouchTools';
+import { registerPhase8WorkerHandlers } from '../superpowers/colorIntel';
 
 registerPhase5WorkerHandlers();
+registerPhase8WorkerHandlers();
 
 const cancelledIds = new Set<number>();
 
