@@ -82,6 +82,7 @@ import {
   type LayerKind,
   type LayerLockFlags,
   type LayerStylesConfig,
+  type RulerUnit,
   type SavedSelectionChannel,
   type SelectionTransformDraft,
   type SerializedBrushPreset,
@@ -89,12 +90,46 @@ import {
   type SmartFilterNode,
   type SmudgeBlurMode,
   type StudioDocument,
+  type StudioGridConfig,
   type StudioLayerNode,
   type SymmetryConfig,
   type TonalRange,
   type ToolId,
+  type VectorPathData,
+  type VectorShapePayload,
   type WorkspaceMode,
 } from './types';
+import {
+  booleanOpPaths,
+  centerPathAtOrigin,
+  convertAnchorMode,
+  deleteAnchor,
+  insertAnchorOnSegment,
+  moveAnchor,
+  moveHandle,
+  pathToSvgD,
+  rasterizeBezierPathToSelection,
+  transformPathByLayer,
+  type PathBooleanOp,
+} from './vector/bezierPath';
+import { importSvgToVectorPayload, resolveVectorShapePath } from './vector/shapeGenerators';
+import {
+  convertTextToVectorOutlines,
+  listCustomFonts,
+  registerCustomFontFromBuffer,
+  rgbToHex,
+} from './vector/textRenderer';
+import {
+  computeAlignDeltas,
+  computeDistributeDeltas,
+  DEFAULT_GRID_CONFIG,
+  getLayerDocBounds,
+  solveSmartSnap,
+  type AlignMode,
+  type DistributeAxis,
+  type SmartGuideLine,
+  type SpacingIndicator,
+} from './guides/snapping';
 import { LAYER_STYLE_PRESETS } from './compositor/layerStyleShaders';
 import type { ModifySelectionOp } from './worker/protocol';
 import { StudioWorkerClient, WorkerCancelledError } from './worker/workerClient';
@@ -217,6 +252,19 @@ export interface StudioUISnapshot {
   showSeamHeatmap: boolean;
   seamOverlapPercent: number;
   seamLightingStrength: number;
+  // Phase 6: Vector Pen, Direct Anchor Editor, Typography, Rulers & Magnetic Smart Snapping
+  showRulers: boolean;
+  rulerUnit: RulerUnit;
+  gridConfig: StudioGridConfig;
+  snapEnabled: boolean;
+  snapToGrid: boolean;
+  activeSmartGuides: ReadonlyArray<SmartGuideLine>;
+  activeSpacingIndicators: ReadonlyArray<SpacingIndicator>;
+  penDraftPath: VectorPathData | null;
+  selectedAnchorIndex: number | null;
+  inlineTextEditLayerId: string | null;
+  shapeToolPreset: VectorShapePayload['shapeType'];
+  customFontFamilies: ReadonlyArray<string>;
 }
 
 function deepCloneDoc(doc: StudioDocument): StudioDocument {
@@ -250,6 +298,9 @@ function createEmptyDocument(opts: {
     layersById: {},
     childOrderByGroup: {},
     guides: [],
+    gridConfig: { ...DEFAULT_GRID_CONFIG },
+    rulerUnit: 'px',
+    guidesLocked: false,
     seamlessWrap: { enabled: false, previewMode: 'grid' },
     colorProofing: 'none',
     safeZoneOverlay: 'none',
@@ -328,6 +379,17 @@ export class StudioEngine {
   private spacePanning = false;
   private lastFrameMs = 0;
   private recoveryMeta: RecoveryMeta | null = null;
+
+  // Phase 6 state
+  private showRulers = false;
+  private snapEnabled = true;
+  private snapToGrid = false;
+  private activeSmartGuides: SmartGuideLine[] = [];
+  private activeSpacingIndicators: SpacingIndicator[] = [];
+  private penDraftPath: VectorPathData | null = null;
+  private selectedAnchorIndex: number | null = null;
+  private inlineTextEditLayerId: string | null = null;
+  private shapeToolPreset: VectorShapePayload['shapeType'] = 'rect';
 
   private listeners = new Set<() => void>();
   private snapshotVersion = 0;
@@ -652,6 +714,18 @@ export class StudioEngine {
       showSeamHeatmap: this.showSeamHeatmap,
       seamOverlapPercent: this.seamOverlapPercent,
       seamLightingStrength: this.seamLightingStrength,
+      showRulers: this.showRulers,
+      rulerUnit: this.doc.rulerUnit ?? 'px',
+      gridConfig: this.doc.gridConfig ?? DEFAULT_GRID_CONFIG,
+      snapEnabled: this.snapEnabled,
+      snapToGrid: this.snapToGrid,
+      activeSmartGuides: this.activeSmartGuides,
+      activeSpacingIndicators: this.activeSpacingIndicators,
+      penDraftPath: this.penDraftPath,
+      selectedAnchorIndex: this.selectedAnchorIndex,
+      inlineTextEditLayerId: this.inlineTextEditLayerId,
+      shapeToolPreset: this.shapeToolPreset,
+      customFontFamilies: listCustomFonts().map((f) => f.familyName),
     };
     return this.cachedSnapshot;
   };
@@ -770,11 +844,12 @@ export class StudioEngine {
     const prev = deepCloneDoc(this.doc);
     const next = deepCloneDoc(this.doc);
     mutator(next);
-    this.doc = next;
+    const normalized = deepCloneDoc(next);
+    this.doc = normalized;
     this.magneticEdgeMap = null;
     this.renderNow(false);
     const thumb = this.captureThumbnail();
-    this.history.push(label, prev, next, tileDiffs, thumb);
+    this.history.push(label, prev, normalized, tileDiffs, thumb);
     this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
     this.emitUiChange();
   }
@@ -2508,6 +2583,8 @@ export class StudioEngine {
   }
 
   public endInteractiveTransform(): void {
+    this.activeSmartGuides = [];
+    this.activeSpacingIndicators = [];
     if (!this.dragStartDoc) return;
     const prev = this.dragStartDoc;
     this.dragStartDoc = null;
@@ -4609,7 +4686,6 @@ export class StudioEngine {
           }
         }
       }
-
       const loadedDoc = parsed.doc as StudioDocument;
       for (const layer of Object.values(loadedDoc.layersById ?? {})) {
         if (!Array.isArray(layer.smartFilters)) {
@@ -4625,7 +4701,12 @@ export class StudioEngine {
       if (Array.isArray(parsed.colorSwatches)) {
         loadedDoc.colorSwatches = parsed.colorSwatches as string[];
       }
-      this.doc = loadedDoc;
+      this.doc = {
+        ...loadedDoc,
+        guides: Array.isArray(loadedDoc.guides) ? loadedDoc.guides : [],
+        gridConfig: loadedDoc.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
+        rulerUnit: loadedDoc.rulerUnit ?? 'px',
+      };
       this.hydrateBrushAssetsFromDoc();
     } else if (Array.isArray(parsed.layers)) {
       // Backward compatibility for legacy v1 .pigture.json!
@@ -4762,6 +4843,1053 @@ export class StudioEngine {
 
   public async loadProjectJson(file: File): Promise<void> {
     await this.loadProjectJsonString(await file.text(), file.name);
+  }
+
+  // =========================================================================
+  // Phase 6: Cubic Bezier Pen, Direct Anchor Editor, Parametric Shapes,
+  //          Pro Editable Typography, Rulers, Guides & Magnetic Smart Snapping
+  // =========================================================================
+
+  // --- Cubic Bezier Pen Draft Session ---
+
+  public startOrAddPenAnchor(
+    docX: number,
+    docY: number,
+    outX?: number,
+    outY?: number,
+    breakTangent = false
+  ): void {
+    const anchor = {
+      x: docX,
+      y: docY,
+      inX: outX !== undefined && !breakTangent ? 2 * docX - outX : docX,
+      inY: outY !== undefined && !breakTangent ? 2 * docY - outY : docY,
+      outX: outX ?? docX,
+      outY: outY ?? docY,
+      handleMode:
+        outX !== undefined && Math.hypot(outX - docX, (outY ?? docY) - docY) > 1
+          ? breakTangent
+            ? ('broken' as const)
+            : ('smooth' as const)
+          : ('corner' as const),
+    };
+
+    if (!this.penDraftPath) {
+      this.penDraftPath = { closed: false, anchors: [anchor] };
+    } else {
+      this.penDraftPath = {
+        ...this.penDraftPath,
+        anchors: [...this.penDraftPath.anchors, anchor],
+      };
+    }
+    this.penDraftPath.svgPath = pathToSvgD(this.penDraftPath);
+    this.selectedAnchorIndex = this.penDraftPath.anchors.length - 1;
+    this.statusMessage = `Bezier Pen: ${this.penDraftPath.anchors.length} anchor${this.penDraftPath.anchors.length === 1 ? '' : 's'} — click-drag for smooth curves, Alt-drag to break handles, click first point to close!`;
+    this.emitUiChange();
+  }
+
+  public updateLastPenAnchorHandle(outX: number, outY: number, breakTangent = false): void {
+    if (!this.penDraftPath || this.penDraftPath.anchors.length === 0) return;
+    const idx = this.penDraftPath.anchors.length - 1;
+    this.penDraftPath = moveHandle(this.penDraftPath, idx, 'out', outX, outY, breakTangent);
+    this.emitOverlayOnly();
+  }
+
+  public closePenDraftPath(): void {
+    if (!this.penDraftPath || this.penDraftPath.anchors.length < 2) return;
+    this.penDraftPath = {
+      ...this.penDraftPath,
+      closed: true,
+    };
+    this.penDraftPath.svgPath = pathToSvgD(this.penDraftPath);
+    this.commitPenDraftAsVectorLayer('both');
+  }
+
+  public clearPenDraftPath(): void {
+    this.penDraftPath = null;
+    this.selectedAnchorIndex = null;
+    this.emitUiChange();
+  }
+
+  public commitPenDraftAsVectorLayer(mode: 'fill' | 'stroke' | 'both' = 'both'): StudioLayerNode | null {
+    if (!this.penDraftPath || this.penDraftPath.anchors.length < 2) return null;
+    const rawPath: VectorPathData = {
+      ...this.penDraftPath,
+      closed: mode === 'fill' ? true : this.penDraftPath.closed,
+    };
+    const centered = centerPathAtOrigin(rawPath);
+    const layer: StudioLayerNode = {
+      id: makeStudioId('vec'),
+      parentId: null,
+      name: mode === 'stroke' ? 'Bezier Stroke Path' : mode === 'fill' ? 'Bezier Filled Path' : 'Bezier Vector Path',
+      kind: 'vector',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'sky',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(centered.cx, centered.cy, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      vector: {
+        shapeType: 'path',
+        width: Math.max(24, Math.round(centered.width)),
+        height: Math.max(24, Math.round(centered.height)),
+        fillColor: '#FF85B3',
+        fillType: mode === 'stroke' ? 'none' : 'solid',
+        strokeColor: '#3B1F16',
+        strokeWidth: mode === 'fill' ? 0 : 6,
+        strokeDashStyle: 'solid',
+        strokeAlign: 'center',
+        strokeCap: 'round',
+        strokeJoin: 'round',
+        path: centered.path,
+      },
+    };
+    this.penDraftPath = null;
+    this.commitDoc(`Created ${layer.name}`, (draft) => {
+      draft.layersById[layer.id] = layer;
+      draft.rootOrder.push(layer.id);
+    });
+    this.activeLayerId = layer.id;
+    this.selectedAnchorIndex = 0;
+    this.statusMessage = `Created "${layer.name}"! Press A (Edit Points) anytime to drag individual anchors & handles.`;
+    this.emitUiChange();
+    return layer;
+  }
+
+  public penDraftToSelection(): void {
+    if (!this.penDraftPath || this.penDraftPath.anchors.length < 3) return;
+    const closedPath: VectorPathData = { ...this.penDraftPath, closed: true };
+    const mask = rasterizeBezierPathToSelection(closedPath, this.doc.width, this.doc.height);
+    this.penDraftPath = null;
+    this.applyNewSelection(mask);
+    this.statusMessage = 'Converted your Bezier Pen path into a crisp marching-ants Cutout!';
+    this.emitUiChange();
+  }
+
+  public penDraftToVectorMask(): void {
+    const layer = this.getActiveLayer();
+    if (!layer || !this.penDraftPath || this.penDraftPath.anchors.length < 3 || isLayerLocked(layer)) return;
+    const closedPath: VectorPathData = {
+      ...this.penDraftPath,
+      closed: true,
+      svgPath: pathToSvgD({ ...this.penDraftPath, closed: true }),
+    };
+    this.penDraftPath = null;
+    this.commitDoc(`Applied Bezier Vector Mask to ${layer.name}`, (draft) => {
+      const target = draft.layersById[layer.id];
+      target.mask = {
+        enabled: true,
+        linked: true,
+        inverted: false,
+        density: target.mask?.density ?? 100,
+        featherPx: target.mask?.featherPx ?? 0,
+        tileLayerId: target.mask?.tileLayerId,
+        vectorPreset: 'none',
+        vectorPath: closedPath,
+      };
+    });
+    this.compositor.invalidateLayer(layer.id);
+    this.statusMessage = `Turned your Bezier path into a crisp Vector Mask on "${layer.name}"!`;
+    this.emitUiChange();
+  }
+
+  // --- Direct Anchor Selection (A) & Vector Path Editing ---
+
+  public selectAnchor(index: number | null): void {
+    this.selectedAnchorIndex = index;
+    this.emitUiChange();
+  }
+
+  public convertActiveShapeToPath(): boolean {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return false;
+    if (layer.vector.shapeType === 'path' && layer.vector.path) return true;
+    const generated = resolveVectorShapePath(layer.vector);
+    this.commitDoc(`Converted "${layer.name}" to Editable Bezier Path`, (draft) => {
+      const target = draft.layersById[layer.id];
+      if (target?.vector) {
+        target.vector = {
+          ...target.vector,
+          shapeType: 'path',
+          path: generated,
+        };
+      }
+    });
+    this.selectedAnchorIndex = 0;
+    this.statusMessage = `Unlocked ${generated.anchors.length} editable Bezier anchors on "${layer.name}"!`;
+    this.emitUiChange();
+    return true;
+  }
+
+  public ensureActiveVectorLayerEditablePath(): VectorPathData | null {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector) return null;
+    if (layer.vector.shapeType !== 'path' || !layer.vector.path) {
+      const path = resolveVectorShapePath(layer.vector);
+      layer.vector = { ...layer.vector, shapeType: 'path', path };
+      this.compositor.invalidateLayer(layer.id);
+    }
+    return layer.vector.path ?? null;
+  }
+
+  public moveActivePathAnchorImperative(index: number, localX: number, localY: number): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return;
+    const path = this.ensureActiveVectorLayerEditablePath();
+    if (!path) return;
+    layer.vector = {
+      ...layer.vector,
+      shapeType: 'path',
+      path: moveAnchor(path, index, localX, localY),
+    };
+    this.compositor.invalidateLayer(layer.id);
+    this.requestRender(true);
+  }
+
+  public moveActivePathHandleImperative(
+    index: number,
+    handle: 'in' | 'out',
+    localX: number,
+    localY: number,
+    breakTangent = false
+  ): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return;
+    const path = this.ensureActiveVectorLayerEditablePath();
+    if (!path) return;
+    layer.vector = {
+      ...layer.vector,
+      shapeType: 'path',
+      path: moveHandle(path, index, handle, localX, localY, breakTangent),
+    };
+    this.compositor.invalidateLayer(layer.id);
+    this.requestRender(true);
+  }
+
+  public insertAnchorOnActivePath(segIndex: number, t: number): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return;
+    const curPath = resolveVectorShapePath(layer.vector);
+    const updated = insertAnchorOnSegment(curPath, segIndex, t);
+    this.commitDoc(`Added Bezier Anchor on ${layer.name}`, (draft) => {
+      const target = draft.layersById[layer.id];
+      if (target?.vector) {
+        target.vector = { ...target.vector, shapeType: 'path', path: updated };
+      }
+    });
+    this.selectedAnchorIndex = segIndex + 1;
+    this.compositor.invalidateLayer(layer.id);
+    this.statusMessage = `Inserted a new anchor point (${updated.anchors.length} total) without changing curve shape!`;
+    this.emitUiChange();
+  }
+
+  public deleteSelectedAnchorFromActivePath(): boolean {
+    if (this.penDraftPath && this.penDraftPath.anchors.length > 0 && this.activeTool === 'vec-pen') {
+      this.penDraftPath = {
+        ...this.penDraftPath,
+        anchors: this.penDraftPath.anchors.slice(0, -1),
+      };
+      if (this.penDraftPath.anchors.length === 0) this.penDraftPath = null;
+      this.emitUiChange();
+      return true;
+    }
+
+    const layer = this.getActiveLayer();
+    if (
+      !layer ||
+      layer.kind !== 'vector' ||
+      !layer.vector ||
+      this.selectedAnchorIndex === null ||
+      isLayerLocked(layer) ||
+      (this.activeTool !== 'direct-select' && this.activeTool !== 'vec-pen')
+    ) {
+      return false;
+    }
+    const curPath = resolveVectorShapePath(layer.vector);
+    if (curPath.anchors.length <= 2) return false;
+    const idx = this.selectedAnchorIndex;
+    const updated = deleteAnchor(curPath, idx);
+    this.commitDoc(`Deleted Anchor on ${layer.name}`, (draft) => {
+      const target = draft.layersById[layer.id];
+      if (target?.vector) {
+        target.vector = { ...target.vector, shapeType: 'path', path: updated };
+      }
+    });
+    this.selectedAnchorIndex = Math.min(idx, updated.anchors.length - 1);
+    this.compositor.invalidateLayer(layer.id);
+    this.statusMessage = `Removed anchor point (${updated.anchors.length} left).`;
+    this.emitUiChange();
+    return true;
+  }
+
+  public convertSelectedAnchorMode(mode: 'corner' | 'smooth' | 'broken'): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || this.selectedAnchorIndex === null || isLayerLocked(layer)) {
+      return;
+    }
+    const curPath = resolveVectorShapePath(layer.vector);
+    const updated = convertAnchorMode(curPath, this.selectedAnchorIndex, mode);
+    this.commitDoc(`Converted Anchor to ${mode}`, (draft) => {
+      const target = draft.layersById[layer.id];
+      if (target?.vector) {
+        target.vector = { ...target.vector, shapeType: 'path', path: updated };
+      }
+    });
+    this.compositor.invalidateLayer(layer.id);
+    this.statusMessage = `Converted anchor #${this.selectedAnchorIndex + 1} to ${mode} handle mode!`;
+    this.emitUiChange();
+  }
+
+  // --- Rich Parametric Vector Shapes, Path Actions & SVG Import ---
+
+  public setShapeToolPreset(shapeType: VectorShapePayload['shapeType']): void {
+    this.shapeToolPreset = shapeType;
+    this.emitUiChange();
+  }
+
+  public addParametricShapeLayer(
+    shapeType: VectorShapePayload['shapeType'],
+    centerX?: number,
+    centerY?: number,
+    width?: number,
+    height?: number
+  ): StudioLayerNode {
+    const cx = centerX ?? this.doc.width / 2;
+    const cy = centerY ?? this.doc.height / 2;
+    const scaleFactor = Math.max(1, Math.min(this.doc.width, this.doc.height) / 600);
+    const w = Math.max(36, Math.round(width ?? 190 * scaleFactor));
+    const h = Math.max(36, Math.round(height ?? (shapeType === 'speech' ? 150 : 190) * scaleFactor));
+
+    const names: Record<VectorShapePayload['shapeType'], string> = {
+      rect: 'Rounded Rectangle',
+      circle: 'Ellipse Shape',
+      polygon: 'Polygon Shape',
+      star: 'Star Sticker',
+      arrow: 'Arrow Shape',
+      speech: 'Speech Bubble',
+      heart: 'Heart Sticker',
+      pig: 'Piggy Sticker',
+      line: 'Vector Line',
+      path: 'Vector Path',
+    };
+
+    const layer: StudioLayerNode = {
+      id: makeStudioId('vec'),
+      parentId: null,
+      name: names[shapeType] || 'Vector Shape',
+      kind: 'vector',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'sky',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(cx, cy, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      vector: {
+        shapeType,
+        width: w,
+        height: h,
+        fillColor:
+          shapeType === 'speech'
+            ? '#FFFFFF'
+            : shapeType === 'heart'
+              ? '#FF5470'
+              : shapeType === 'star'
+                ? '#FFD23F'
+                : '#FF85B3',
+        fillType: 'solid',
+        fillGradient: {
+          angle: 45,
+          stops: [
+            { offset: 0, color: '#FF85B3' },
+            { offset: 1, color: '#FFD23F' },
+          ],
+        },
+        strokeColor: '#3B1F16',
+        strokeWidth: Math.round(5 * scaleFactor),
+        strokeDashStyle: 'solid',
+        strokeAlign: 'center',
+        strokeCap: 'round',
+        strokeJoin: 'round',
+        cornerRadius: 20,
+        cornerRadii: [20, 20, 20, 20],
+        sides: shapeType === 'polygon' ? 6 : 5,
+        innerRatio: 0.46,
+        arrowHeadRatio: 0.42,
+        arrowShaftRatio: 0.42,
+        tailX: -0.26,
+        tailY: 0.58,
+        tailWidth: 0.18,
+        pigStyle: 'face',
+      },
+    };
+
+    this.commitDoc(`Added ${layer.name}`, (draft) => {
+      draft.layersById[layer.id] = layer;
+      draft.rootOrder.push(layer.id);
+    });
+    this.activeLayerId = layer.id;
+    this.statusMessage = `Added "${layer.name}"! Customize fills, gradients, corners, or press A to edit Bezier anchors.`;
+    this.emitUiChange();
+    return layer;
+  }
+
+  public strokeActiveVectorPath(): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return;
+    this.updateLayer(
+      layer.id,
+      {
+        vector: {
+          ...layer.vector,
+          fillType: 'none',
+          strokeWidth: Math.max(4, layer.vector.strokeWidth || 6),
+        },
+      },
+      true,
+      `Stroked Path "${layer.name}"`
+    );
+    this.statusMessage = `Applied Stroke Path style to "${layer.name}".`;
+    this.emitUiChange();
+  }
+
+  public fillActiveVectorPath(): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector || isLayerLocked(layer)) return;
+    this.updateLayer(
+      layer.id,
+      {
+        vector: {
+          ...layer.vector,
+          fillType: layer.vector.fillType === 'none' ? 'solid' : layer.vector.fillType ?? 'solid',
+          path: layer.vector.path ? { ...layer.vector.path, closed: true } : layer.vector.path,
+        },
+      },
+      true,
+      `Filled Path "${layer.name}"`
+    );
+    this.statusMessage = `Filled path "${layer.name}"!`;
+    this.emitUiChange();
+  }
+
+  public activeVectorPathToSelection(): void {
+    const layer = this.getActiveLayer();
+    if (!layer || layer.kind !== 'vector' || !layer.vector) return;
+    const localPath = resolveVectorShapePath(layer.vector);
+    const mask = rasterizeBezierPathToSelection(
+      localPath,
+      this.doc.width,
+      this.doc.height,
+      layer.transform
+    );
+    this.applyNewSelection(mask);
+    this.statusMessage = `Turned "${layer.name}" into a crisp marching-ants Cutout!`;
+    this.emitUiChange();
+  }
+
+  public activeVectorPathToVectorMask(targetLayerId?: string): void {
+    const src = this.getActiveLayer();
+    if (!src || src.kind !== 'vector' || !src.vector) return;
+    const flat = flattenLayerIdsBottomToTop(this.doc);
+    const srcIdx = flat.indexOf(src.id);
+    const fallbackTargetId = srcIdx > 0 ? flat[srcIdx - 1] : undefined;
+    const dstId = targetLayerId ?? fallbackTargetId;
+    if (!dstId || dstId === src.id || !this.doc.layersById[dstId]) {
+      this.statusMessage = 'Put a photo or layer underneath this path first to turn it into a Vector Mask!';
+      this.emitUiChange();
+      return;
+    }
+    const dst = this.doc.layersById[dstId];
+    if (isLayerLocked(dst)) return;
+
+    const docSpacePath = transformPathByLayer(resolveVectorShapePath(src.vector), src.transform);
+    docSpacePath.closed = true;
+    docSpacePath.svgPath = pathToSvgD(docSpacePath);
+
+    this.commitDoc(`Applied "${src.name}" as Vector Mask on "${dst.name}"`, (draft) => {
+      const target = draft.layersById[dstId];
+      target.mask = {
+        enabled: true,
+        linked: true,
+        inverted: false,
+        density: target.mask?.density ?? 100,
+        featherPx: target.mask?.featherPx ?? 0,
+        tileLayerId: target.mask?.tileLayerId,
+        vectorPreset: 'none',
+        vectorPath: docSpacePath,
+      };
+    });
+    this.compositor.invalidateLayer(dstId);
+    this.statusMessage = `Applied "${src.name}" as a crisp Vector Mask on "${dst.name}"!`;
+    this.emitUiChange();
+  }
+
+  public runPathBooleanOp(op: PathBooleanOp, otherLayerId?: string): StudioLayerNode | null {
+    const active = this.getActiveLayer();
+    if (!active || active.kind !== 'vector' || !active.vector) {
+      this.statusMessage = 'Select a Vector Shape or Bezier Path layer first to combine shapes!';
+      this.emitUiChange();
+      return null;
+    }
+    const vectorIds = flattenLayerIdsBottomToTop(this.doc).filter(
+      (id) => id !== active.id && this.doc.layersById[id]?.kind === 'vector'
+    );
+    const partnerId = otherLayerId ?? vectorIds[vectorIds.length - 1];
+    const partner = partnerId ? this.doc.layersById[partnerId] : null;
+    if (!partner || partner.kind !== 'vector' || !partner.vector) {
+      this.statusMessage = 'Add a second overlapping Vector Shape layer to run Union / Subtract / Intersect / Exclude!';
+      this.emitUiChange();
+      return null;
+    }
+
+    // Standard Photoshop convention: base shape (partner below) op top shape (active)
+    const pathA = transformPathByLayer(resolveVectorShapePath(partner.vector), partner.transform);
+    const pathB = transformPathByLayer(resolveVectorShapePath(active.vector), active.transform);
+    const combinedDoc = booleanOpPaths(pathA, pathB, op);
+    if (combinedDoc.anchors.length < 3) {
+      this.statusMessage = `Shapes didn't produce a non-empty "${op}" region — try overlapping them first!`;
+      this.emitUiChange();
+      return null;
+    }
+
+    const centered = centerPathAtOrigin(combinedDoc);
+    const opLabels: Record<PathBooleanOp, string> = {
+      union: 'Union',
+      subtract: 'Subtract',
+      intersect: 'Intersect',
+      exclude: 'Exclude',
+    };
+    const merged: StudioLayerNode = {
+      id: makeStudioId('vec'),
+      parentId: active.parentId,
+      name: `${opLabels[op]} (${partner.name} + ${active.name})`,
+      kind: 'vector',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'sky',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(centered.cx, centered.cy, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      vector: {
+        ...partner.vector,
+        shapeType: 'path',
+        width: Math.max(24, Math.round(centered.width)),
+        height: Math.max(24, Math.round(centered.height)),
+        path: centered.path,
+      },
+    };
+
+    this.commitDoc(`Path Boolean: ${opLabels[op]}`, (draft) => {
+      draft.layersById[merged.id] = merged;
+      if (merged.parentId && draft.childOrderByGroup[merged.parentId]) {
+        draft.childOrderByGroup[merged.parentId].push(merged.id);
+      } else {
+        draft.rootOrder.push(merged.id);
+      }
+      // Hide source layers non-destructively so the boolean result is crystal clear
+      if (draft.layersById[active.id]) draft.layersById[active.id].visible = false;
+      if (draft.layersById[partner.id]) draft.layersById[partner.id].visible = false;
+    });
+    this.activeLayerId = merged.id;
+    this.statusMessage = `Created "${opLabels[op]}" editable Bezier path (original shapes safely tucked hidden)!`;
+    this.emitUiChange();
+    return merged;
+  }
+
+  public importSvgVectorLayer(svgOrD: string): StudioLayerNode | null {
+    const parsed = importSvgToVectorPayload(svgOrD, Math.round(Math.min(this.doc.width, this.doc.height) * 0.45));
+    if (!parsed) {
+      this.statusMessage = 'Could not read that SVG path — paste a d="M ..." string or upload a .svg file!';
+      this.emitUiChange();
+      return null;
+    }
+    const layer: StudioLayerNode = {
+      id: makeStudioId('vec'),
+      parentId: null,
+      name: parsed.name,
+      kind: 'vector',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'sky',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      vector: parsed.payload,
+    };
+    this.commitDoc(`Imported ${layer.name}`, (draft) => {
+      draft.layersById[layer.id] = layer;
+      draft.rootOrder.push(layer.id);
+    });
+    this.activeLayerId = layer.id;
+    this.selectedAnchorIndex = 0;
+    this.statusMessage = `Imported "${layer.name}" (${parsed.payload.path?.anchors.length ?? 0} editable anchors)!`;
+    this.emitUiChange();
+    return layer;
+  }
+
+  // --- Pro Editable Typography Actions ---
+
+  public startInlineTextEdit(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.kind !== 'text' || isLayerLocked(layer)) return;
+    this.activeLayerId = layerId;
+    this.inlineTextEditLayerId = layerId;
+    this.emitUiChange();
+  }
+
+  public stopInlineTextEdit(): void {
+    if (!this.inlineTextEditLayerId) return;
+    this.inlineTextEditLayerId = null;
+    this.renderNow(false);
+    this.emitUiChange();
+  }
+
+  public addTextLayerAt(docX: number, docY: number): StudioLayerNode {
+    const scaleFactor = Math.max(1, Math.min(this.doc.width, this.doc.height) / 600);
+    const layer: StudioLayerNode = {
+      id: makeStudioId('txt'),
+      parentId: null,
+      name: 'Text Layer',
+      kind: 'text',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'yellow',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(docX, docY, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      text: {
+        text: 'Hello Piggy!\nEdit me live',
+        fontSize: Math.round(52 * scaleFactor),
+        fontFamily: 'Fredoka',
+        fontWeight: 800,
+        fontStyle: 'normal',
+        align: 'center',
+        lineHeight: 1.15,
+        letterSpacing: 0,
+        fillColor: '#FFD23F',
+        strokeColor: '#3B1F16',
+        strokeWidth: Math.round(6 * scaleFactor),
+        warpStyle: 'none',
+        warpBend: 35,
+      },
+    };
+    this.commitDoc('Added Text Layer', (draft) => {
+      draft.layersById[layer.id] = layer;
+      draft.rootOrder.push(layer.id);
+    });
+    this.activeLayerId = layer.id;
+    this.inlineTextEditLayerId = layer.id;
+    this.statusMessage = 'Double-click any Text layer on canvas anytime to edit multiline text inline!';
+    this.emitUiChange();
+    return layer;
+  }
+
+  public async uploadCustomFontBuffer(buffer: ArrayBuffer, fileName: string): Promise<string | null> {
+    try {
+      const entry = await registerCustomFontFromBuffer(buffer, fileName);
+      const active = this.getActiveLayer();
+      if (active?.kind === 'text' && active.text && !isLayerLocked(active)) {
+        this.updateLayer(
+          active.id,
+          {
+            text: {
+              ...active.text,
+              fontFamily: entry.familyName,
+              customFontName: entry.familyName,
+            },
+          },
+          true,
+          `Applied Custom Font "${entry.familyName}"`
+        );
+      }
+      this.statusMessage = `Loaded custom font "${entry.familyName}" (${entry.numGlyphs} glyphs) via FontFace + opentype.js!`;
+      this.emitUiChange();
+      return entry.familyName;
+    } catch (err) {
+      this.statusMessage = `Couldn't read font file: ${err instanceof Error ? err.message : String(err)}`;
+      this.emitUiChange();
+      return null;
+    }
+  }
+
+  public convertActiveTextToOutlines(): StudioLayerNode | null {
+    const active = this.getActiveLayer();
+    if (!active || active.kind !== 'text' || !active.text) return null;
+    const outlined = convertTextToVectorOutlines(active.text);
+    if (outlined.path.anchors.length === 0) return null;
+
+    const vecLayer: StudioLayerNode = {
+      id: makeStudioId('vec'),
+      parentId: active.parentId,
+      name: `${active.name} (Vector Outlines)`,
+      kind: 'vector',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'sky',
+      opacity: active.opacity,
+      fillOpacity: active.fillOpacity,
+      blendMode: active.blendMode,
+      clippingMask: active.clippingMask,
+      transform: { ...active.transform },
+      styles: JSON.parse(JSON.stringify(active.styles)),
+      smartFilters: [],
+      vector: {
+        shapeType: 'path',
+        width: outlined.width,
+        height: outlined.height,
+        fillColor: active.text.fillColor,
+        fillType: 'solid',
+        strokeColor: active.text.strokeColor,
+        strokeWidth: active.text.strokeWidth,
+        strokeDashStyle: 'solid',
+        strokeAlign: 'center',
+        strokeCap: 'round',
+        strokeJoin: 'round',
+        path: outlined.path,
+      },
+    };
+
+    this.commitDoc(`Converted "${active.name}" to Vector Outlines`, (draft) => {
+      draft.layersById[vecLayer.id] = vecLayer;
+      if (vecLayer.parentId && draft.childOrderByGroup[vecLayer.parentId]) {
+        draft.childOrderByGroup[vecLayer.parentId].push(vecLayer.id);
+      } else {
+        draft.rootOrder.push(vecLayer.id);
+      }
+      if (draft.layersById[active.id]) draft.layersById[active.id].visible = false;
+    });
+    this.activeLayerId = vecLayer.id;
+    this.selectedAnchorIndex = 0;
+    this.statusMessage = outlined.usedUploadedFont
+      ? `Converted "${active.name}" to exact opentype.js Bezier outlines (${outlined.path.anchors.length} anchors)!`
+      : `Converted "${active.name}" to editable Bezier vector outlines (upload a .ttf/.otf/.woff for custom glyph curves)!`;
+    this.emitUiChange();
+    return vecLayer;
+  }
+
+  /**
+   * Samples the average canvas backdrop color directly beneath a Text layer
+   * for the live WCAG AA / AAA readability contrast badge.
+   */
+  public sampleTextBackdropColor(layerId: string): string {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || typeof document === 'undefined') {
+      return this.doc.background === 'transparent' ? '#FFFFFF' : this.doc.backgroundColor || '#FFFFFF';
+    }
+    try {
+      const sampleDoc: StudioDocument = {
+        ...this.doc,
+        layersById: {
+          ...this.doc.layersById,
+          [layerId]: { ...layer, visible: false },
+        },
+      };
+      const bounds = getLayerDocBounds(layer, this.doc, this.assetStore);
+      const sw = 180;
+      const sh = Math.max(60, Math.round((this.doc.height / Math.max(1, this.doc.width)) * sw));
+      const tmp = document.createElement('canvas');
+      tmp.width = sw;
+      tmp.height = sh;
+      const scale = sw / Math.max(1, this.doc.width);
+      this.compositor.renderViewport({
+        targetCanvas: tmp,
+        doc: sampleDoc,
+        tileStore: this.tileStore,
+        assetStore: this.assetStore,
+        viewport: { zoom: scale, panX: 0, panY: 0, dpr: 1, interactiveProxy: true },
+      });
+      const ctx = tmp.getContext('2d');
+      if (!ctx) return this.doc.backgroundColor || '#FFFFFF';
+      const x0 = Math.max(0, Math.min(sw - 1, Math.floor(bounds.left * scale)));
+      const y0 = Math.max(0, Math.min(sh - 1, Math.floor(bounds.top * scale)));
+      const rw = Math.max(1, Math.min(sw - x0, Math.ceil(bounds.width * scale)));
+      const rh = Math.max(1, Math.min(sh - y0, Math.ceil(bounds.height * scale)));
+      const data = ctx.getImageData(x0, y0, rw, rh).data;
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3] / 255;
+        rSum += data[i] * a + 255 * (1 - a);
+        gSum += data[i + 1] * a + 255 * (1 - a);
+        bSum += data[i + 2] * a + 255 * (1 - a);
+        count++;
+      }
+      if (count === 0) return this.doc.backgroundColor || '#FFFFFF';
+      return rgbToHex(rSum / count, gSum / count, bSum / count);
+    } catch {
+      return this.doc.backgroundColor || '#FFFFFF';
+    }
+  }
+
+  // --- Rulers, Draggable Guides, Customizable Grid, Smart Snapping & Align/Distribute ---
+
+  public toggleRulers(): void {
+    this.showRulers = !this.showRulers;
+    this.statusMessage = this.showRulers
+      ? 'Rulers ON — drag right off the top or left ruler to pull out a Guide!'
+      : 'Rulers hidden.';
+    this.emitUiChange();
+  }
+
+  public setShowRulers(show: boolean): void {
+    if (this.showRulers === show) return;
+    this.showRulers = show;
+    this.emitUiChange();
+  }
+
+  public setRulerUnit(unit: RulerUnit): void {
+    this.doc = { ...this.doc, rulerUnit: unit };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.emitUiChange();
+  }
+
+  public addGuide(axis: 'h' | 'v', position: number): string {
+    const maxVal = axis === 'v' ? this.doc.width : this.doc.height;
+    const pos = Math.max(0, Math.min(maxVal, Math.round(position)));
+    const id = makeStudioId('gd');
+    this.commitDoc(`Added ${axis === 'h' ? 'Horizontal' : 'Vertical'} Guide`, (draft) => {
+      draft.guides.push({ id, axis, position: pos });
+    });
+    this.statusMessage = `Added ${axis === 'h' ? 'horizontal' : 'vertical'} guide at ${pos}px!`;
+    this.emitUiChange();
+    return id;
+  }
+
+  public moveGuide(guideId: string, position: number, recordHistory = false): void {
+    const existing = this.doc.guides.find((g) => g.id === guideId);
+    if (!existing || this.doc.guidesLocked) return;
+    const maxVal = existing.axis === 'v' ? this.doc.width : this.doc.height;
+    const pos = Math.max(0, Math.min(maxVal, Math.round(position)));
+    if (recordHistory) {
+      this.commitDoc('Moved Guide', (draft) => {
+        const g = draft.guides.find((x) => x.id === guideId);
+        if (g) g.position = pos;
+      });
+    } else {
+      this.doc = {
+        ...this.doc,
+        guides: this.doc.guides.map((g) => (g.id === guideId ? { ...g, position: pos } : g)),
+      };
+      this.emitOverlayOnly();
+    }
+  }
+
+  public removeGuide(guideId: string): void {
+    if (!this.doc.guides.some((g) => g.id === guideId)) return;
+    this.commitDoc('Removed Guide', (draft) => {
+      draft.guides = draft.guides.filter((g) => g.id !== guideId);
+    });
+    this.statusMessage = 'Removed guide (drag any guide back onto a ruler to delete it!).';
+    this.emitUiChange();
+  }
+
+  public clearGuides(): void {
+    if (this.doc.guides.length === 0) return;
+    this.commitDoc('Cleared All Guides', (draft) => {
+      draft.guides = [];
+    });
+    this.statusMessage = 'Cleared all guides.';
+    this.emitUiChange();
+  }
+
+  public toggleGuidesLocked(): void {
+    this.doc = { ...this.doc, guidesLocked: !this.doc.guidesLocked };
+    this.emitUiChange();
+  }
+
+  public setGridConfig(patch: Partial<StudioGridConfig>): void {
+    const cur = this.doc.gridConfig ?? DEFAULT_GRID_CONFIG;
+    const next: StudioGridConfig = {
+      spacing: Math.max(8, Math.min(400, Math.round(patch.spacing ?? cur.spacing))),
+      subdivisions: Math.max(1, Math.min(8, Math.round(patch.subdivisions ?? cur.subdivisions))),
+      color: patch.color ?? cur.color,
+      opacity: Math.max(0.05, Math.min(0.9, patch.opacity ?? cur.opacity)),
+    };
+    this.doc = { ...this.doc, gridConfig: next };
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.emitUiChange();
+  }
+
+  public toggleSnapEnabled(): void {
+    this.snapEnabled = !this.snapEnabled;
+    if (!this.snapEnabled) {
+      this.activeSmartGuides = [];
+      this.activeSpacingIndicators = [];
+    }
+    this.statusMessage = this.snapEnabled
+      ? 'Magnetic Smart Snapping ON — snaps to canvas center, guides, layers & equal spacing!'
+      : 'Magnetic Smart Snapping OFF (hold Alt anytime while dragging to bypass snap).';
+    this.emitUiChange();
+  }
+
+  public setSnapToGrid(enabled: boolean): void {
+    this.snapToGrid = enabled;
+    this.emitUiChange();
+  }
+
+  public moveActiveLayerWithSnappingImperative(
+    proposedX: number,
+    proposedY: number,
+    bypassSnap = false
+  ): void {
+    const layer = this.getActiveLayer();
+    if (!layer || isPositionLocked(layer)) return;
+
+    if (!this.snapEnabled || bypassSnap) {
+      this.activeSmartGuides = [];
+      this.activeSpacingIndicators = [];
+      this.moveActiveLayerImperative(proposedX, proposedY);
+      return;
+    }
+
+    const tempLayer: StudioLayerNode = {
+      ...layer,
+      transform: { ...layer.transform, x: proposedX, y: proposedY },
+    };
+    const movingBox = getLayerDocBounds(tempLayer, this.doc, this.assetStore);
+    const siblings = flattenLayerIdsBottomToTop(this.doc)
+      .map((id) => this.doc.layersById[id])
+      .filter(
+        (l): l is StudioLayerNode =>
+          Boolean(l && l.id !== layer.id && l.visible && l.kind !== 'adjustment' && l.kind !== 'fill')
+      )
+      .map((l) => getLayerDocBounds(l, this.doc, this.assetStore));
+
+    const snapThresholdDoc = Math.max(4, Math.min(18, 8 / Math.max(0.25, this.camera.zoom)));
+    const snapped = solveSmartSnap(movingBox, {
+      docWidth: this.doc.width,
+      docHeight: this.doc.height,
+      guides: this.doc.guides,
+      siblings,
+      thresholdPx: snapThresholdDoc,
+      snapToGrid: this.snapToGrid && this.showGrid,
+      gridSpacing: (this.doc.gridConfig ?? DEFAULT_GRID_CONFIG).spacing,
+    });
+
+    this.activeSmartGuides = snapped.guideLines;
+    this.activeSpacingIndicators = snapped.spacingIndicators;
+    this.moveActiveLayerImperative(proposedX + snapped.dx, proposedY + snapped.dy);
+  }
+
+  public clearActiveSnapVisuals(): void {
+    if (this.activeSmartGuides.length === 0 && this.activeSpacingIndicators.length === 0) return;
+    this.activeSmartGuides = [];
+    this.activeSpacingIndicators = [];
+    this.emitOverlayOnly();
+  }
+
+  public alignLayers(mode: AlignMode, target: 'active' | 'all-visible' = 'active'): void {
+    const layers: StudioLayerNode[] =
+      target === 'all-visible'
+        ? flattenLayerIdsBottomToTop(this.doc)
+            .map((id) => this.doc.layersById[id])
+            .filter(
+              (l): l is StudioLayerNode =>
+                Boolean(l && l.visible && !isPositionLocked(l) && l.kind !== 'adjustment' && l.kind !== 'fill')
+            )
+        : this.getActiveLayer() && !isPositionLocked(this.getActiveLayer()!)
+          ? [this.getActiveLayer()!]
+          : [];
+
+    if (layers.length === 0) return;
+    const boxes = layers.map((l) => getLayerDocBounds(l, this.doc, this.assetStore));
+    const deltas = computeAlignDeltas(boxes, mode, this.doc.width, this.doc.height, target === 'active');
+
+    this.commitDoc(`Aligned Layer${layers.length > 1 ? 's' : ''} (${mode})`, (draft) => {
+      for (const [id, d] of Object.entries(deltas)) {
+        const l = draft.layersById[id];
+        if (!l) continue;
+        l.transform.x += d.dx;
+        l.transform.y += d.dy;
+        if (l.mask?.linked) {
+          l.mask.offsetX = (l.mask.offsetX ?? 0) + d.dx;
+          l.mask.offsetY = (l.mask.offsetY ?? 0) + d.dy;
+        }
+      }
+    });
+    for (const l of layers) this.compositor.invalidateLayer(l.id);
+    this.statusMessage = `Aligned ${layers.length === 1 ? `"${layers[0].name}"` : `${layers.length} layers`} (${mode})!`;
+    this.emitUiChange();
+  }
+
+  public distributeLayers(axis: DistributeAxis): void {
+    const layers = flattenLayerIdsBottomToTop(this.doc)
+      .map((id) => this.doc.layersById[id])
+      .filter(
+        (l): l is StudioLayerNode =>
+          Boolean(l && l.visible && !isPositionLocked(l) && l.kind !== 'adjustment' && l.kind !== 'fill')
+      );
+    if (layers.length < 3) {
+      this.statusMessage = 'Need at least 3 visible movable layers to distribute spacing evenly!';
+      this.emitUiChange();
+      return;
+    }
+    const boxes = layers.map((l) => getLayerDocBounds(l, this.doc, this.assetStore));
+    const deltas = computeDistributeDeltas(boxes, axis);
+
+    this.commitDoc(`Distributed Layers (${axis})`, (draft) => {
+      for (const [id, d] of Object.entries(deltas)) {
+        const l = draft.layersById[id];
+        if (!l) continue;
+        l.transform.x += d.dx;
+        l.transform.y += d.dy;
+      }
+    });
+    for (const l of layers) this.compositor.invalidateLayer(l.id);
+    this.statusMessage = `Distributed ${layers.length} visible layers with equal ${axis} spacing!`;
+    this.emitUiChange();
+  }
+
+  /**
+   * Pure JSON serialization & reload helpers preserving all Phase 6 Bezier paths,
+   * rich shapes, multiline/warped/on-path typography, guides, ruler units & grid config.
+   */
+  public serializeDocumentJson(): string {
+    return JSON.stringify({
+      version: 2,
+      app: 'PigTure Studio Pro',
+      doc: this.doc,
+      assets: {},
+      tileLayers: {},
+    });
+  }
+
+  public loadDocumentJsonString(jsonStr: string): void {
+    const parsed = JSON.parse(jsonStr);
+    if (parsed?.version === 2 && parsed.doc) {
+      const loaded = parsed.doc as StudioDocument;
+      this.doc = {
+        ...loaded,
+        guides: Array.isArray(loaded.guides) ? loaded.guides : [],
+        gridConfig: loaded.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
+        rulerUnit: loaded.rulerUnit ?? 'px',
+      };
+      this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
+      this.history.init(this.doc);
+      this.requestRender(false);
+      this.emitUiChange();
+    }
   }
 
   // --- Command Palette Dispatcher ---
@@ -4938,6 +6066,51 @@ export class StudioEngine {
         return;
       case 'view.grid':
         this.toggleGrid();
+        return;
+      case 'view.rulers':
+        this.toggleRulers();
+        return;
+      case 'view.snapping':
+        this.toggleSnapEnabled();
+        return;
+      case 'guides.clear':
+        this.clearGuides();
+        return;
+      case 'tool.vec-pen':
+        this.selectTool('vec-pen');
+        return;
+      case 'tool.direct-select':
+        this.selectTool('direct-select');
+        return;
+      case 'vector.convert-to-path':
+        this.convertActiveShapeToPath();
+        return;
+      case 'vector.boolean-union':
+        this.runPathBooleanOp('union');
+        return;
+      case 'vector.boolean-subtract':
+        this.runPathBooleanOp('subtract');
+        return;
+      case 'vector.boolean-intersect':
+        this.runPathBooleanOp('intersect');
+        return;
+      case 'vector.boolean-exclude':
+        this.runPathBooleanOp('exclude');
+        return;
+      case 'text.to-outlines':
+        this.convertActiveTextToOutlines();
+        return;
+      case 'align.center-h':
+        this.alignLayers('center-h', 'active');
+        return;
+      case 'align.middle-v':
+        this.alignLayers('middle-v', 'active');
+        return;
+      case 'align.distribute-h':
+        this.distributeLayers('horizontal');
+        return;
+      case 'align.distribute-v':
+        this.distributeLayers('vertical');
         return;
       case 'looks.save-a':
         this.saveLookSnapshot('A');

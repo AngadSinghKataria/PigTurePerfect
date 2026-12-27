@@ -18,6 +18,8 @@ export interface ShortcutHandlers {
   setSpacePanning: (active: boolean) => void;
   undoSelectionAnchor?: () => void;
   confirmSelectionPath?: () => void;
+  toggleRulers?: () => void;
+  deleteSelectedAnchor?: () => boolean;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -30,6 +32,10 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 const TOOL_KEY_MAP: Record<string, ToolId> = {
   v: 'move',
+  a: 'direct-select',
+  p: 'vec-pen',
+  u: 'vec-shape',
+  t: 'type',
   c: 'crop',
   b: 'brush',
   e: 'eraser',
@@ -40,7 +46,6 @@ const TOOL_KEY_MAP: Record<string, ToolId> = {
   m: 'sel-rect',
   l: 'sel-lasso',
   q: 'sel-quick',
-  p: 'sel-pen',
   w: 'sel-wand',
   h: 'hand',
   z: 'zoom',
@@ -92,6 +97,12 @@ export function attachStudioShortcuts(handlers: ShortcutHandlers): () => void {
     if (mod && key === 'd') {
       e.preventDefault();
       handlers.deselect();
+      return;
+    }
+
+    if (mod && key === 'r' && handlers.toggleRulers) {
+      e.preventDefault();
+      handlers.toggleRulers();
       return;
     }
 
@@ -147,6 +158,13 @@ export function attachStudioShortcuts(handlers: ShortcutHandlers): () => void {
     if (e.key === ']') {
       handlers.adjustBrushSize(6);
       return;
+    }
+
+    if ((e.key === 'Backspace' || e.key === 'Delete') && handlers.deleteSelectedAnchor) {
+      if (handlers.deleteSelectedAnchor()) {
+        e.preventDefault();
+        return;
+      }
     }
 
     if (e.key === 'Backspace' && handlers.undoSelectionAnchor) {
