@@ -1,0 +1,240 @@
+---
+import BaseHead from '@/components/layout/BaseHead.astro';
+import SiteHeader from '@/components/layout/SiteHeader.astro';
+import SiteFooter from '@/components/layout/SiteFooter.astro';
+import { PigMascot } from '@/components/pigs/PigMascot';
+import { HomeLauncher } from '@/components/tools/HomeLauncher';
+import { TOOLS } from '@/data/tools';
+import { withBase, absoluteUrl } from '@/lib/paths';
+
+const homeUrl = absoluteUrl('');
+const homeFaqs = [
+  {
+    question: 'Is PigTure Perfect really 100% client-side with zero uploads?',
+    answer:
+      'Yes. Every single tool on PigTure Perfect — including PigTure Studio layers, Lanczos-3 resizing, Telea watermark inpainting, .cube 3D LUTs, UPNG compression, PSD/TIFF/PDF conversion, local AI background removal, and face redaction — runs strictly inside your web browser using HTML5 Canvas, TypeScript, WebAssembly, and local APIs. Zero images are ever uploaded to any server.',
+  },
+  {
+    question: 'Is PigTure Perfect free to use without creating an account?',
+    answer:
+      'Yes. PigTure Perfect is completely free, open-access, requires zero login or subscription, adds zero watermarks to your exports, and works directly from GitHub Pages.',
+  },
+  {
+    question: 'What pro file formats can PigTure Perfect export locally?',
+    answer:
+      'PigTure Perfect exports PNG, JPEG, WebP, 32-bit BMP, multi-size ICO, animated GIF, multi-layer Adobe PSD (via ag-psd), TIFF (via UTIF), high-DPI PDF (via jsPDF), SVG vector paths, WebM videos, sprite sheets with JSON atlases, and reusable .pigture.json studio project files.',
+  },
+];
+
+const schemas = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'PigTure Perfect',
+    url: homeUrl,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any (Web Browser)',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description:
+      'PigTure Perfect is a free, 100% client-side cartoon-themed image editing studio and 16-tool creative suite running locally in your browser with zero uploads.',
+    featureList: TOOLS.map((t) => t.name),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: homeFaqs.map((f) => ({
+      '@type': 'Question',
+      name: f.question,
+      acceptedAnswer: { '@type': 'Answer', text: f.answer },
+    })),
+  },
+];
+
+const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & Motion'] as const;
+const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <BaseHead
+      title="PigTure Perfect — 100% Local Client-Side Image Studio & 16 Free Browser Photo Tools"
+      description="Edit photos, non-destructive layers, PSD/TIFF/PDF exports, Lanczos-3 resize, target-KB compression, local AI background removal, watermark inpainting, face blur, and .cube 3D LUTs — 100% locally in your browser with zero uploads."
+      canonicalPath=""
+      schemas={schemas}
+    />
+  </head>
+  <body>
+    <SiteHeader activeSlug="" />
+
+    <main class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">
+      <!-- Vibrant Cartoon Hero -->
+      <section class="comic-card halftone-banner relative overflow-hidden bg-[#FFF0F6] p-6 md:p-10">
+        <div class="grid items-center gap-8 lg:grid-cols-12">
+          <div class="text-center lg:col-span-8 lg:text-left">
+            <div class="mb-3 flex flex-wrap items-center justify-center gap-2 lg:justify-start">
+              <span class="comic-sticker bg-[#FFD23F] text-xs text-[#3B1F16]">
+                16 Pro Tools • 100% Free
+              </span>
+              <span class="comic-pill bg-[#DCFCE7] text-[#14532D]">
+                Zero Server Uploads • Runs Offline in Your Browser
+              </span>
+            </div>
+
+            <h1 class="font-display text-4xl font-extrabold leading-tight text-[#3B1F16] sm:text-5xl lg:text-6xl">
+              Make Every Pixel <span class="text-[#FF5470]">PigTure Perfect!</span>
+            </h1>
+
+            <p class="mt-4 max-w-2xl text-base font-bold text-[#5C3629] sm:text-lg">
+              A joyously unorthodox, pro-grade image studio &amp; creative toolkit that runs <strong>100% locally on your device</strong>. Non-destructive layers, layered PSD export, Lanczos-3 resizing, Telea watermark removal, 3D LUTs, face redaction &amp; more — without a single byte leaving your browser.
+            </p>
+
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+              <a href={withBase('studio/')} class="comic-btn comic-btn-primary px-6 py-3 text-base">
+                Launch PigTure Studio →
+              </a>
+              <a href="#all-tools" class="comic-btn comic-btn-yellow px-5 py-3 text-base">
+                Browse All 16 Tools
+              </a>
+            </div>
+          </div>
+
+          <div class="flex flex-col items-center justify-center lg:col-span-4">
+            <PigMascot variant="artist" size={200} />
+            <div class="speech-bubble mt-2 max-w-xs text-center text-xs font-extrabold text-[#3B1F16]">
+              “Oink! Drop any photo below — your files stay locked safely inside your browser tab!”
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Drag-and-Drop Image Launcher -->
+        <div class="mt-7">
+          <HomeLauncher client:load />
+        </div>
+      </section>
+
+      <!-- Flagship PigTure Studio Spotlight -->
+      <section class="mt-10">
+        <div class="comic-card-yellow grid items-center gap-6 p-6 md:grid-cols-12 md:p-8">
+          <div class="flex justify-center md:col-span-3">
+            <PigMascot variant="studio" size={160} />
+          </div>
+          <div class="md:col-span-9">
+            <span class="comic-sticker mb-2 bg-[#FF5470] text-xs text-white">Flagship Non-Destructive Editor</span>
+            <h2 class="font-display text-2xl font-extrabold text-[#3B1F16] sm:text-3xl">
+              {studioTool.name}
+            </h2>
+            <p class="mt-2 text-sm font-bold text-[#5C3629] sm:text-base">
+              {studioTool.tagline}
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2 text-xs font-extrabold">
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">16 Blend Modes</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Layer &amp; Vector Masks</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Marching Ants Selections</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">4-Corner Perspective Warp</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-[#57CC99] px-3 py-1">Export Layered PSD / TIFF / PDF</span>
+            </div>
+            <div class="mt-5">
+              <a href={withBase('studio/')} class="comic-btn comic-btn-primary text-sm">
+                Open PigTure Studio Now →
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- All Specialized Tools by Category -->
+      <section id="all-tools" class="mt-12 space-y-10">
+        {categories.map((cat) => (
+          <div>
+            <div class="mb-4 flex items-center gap-3">
+              <h2 class="font-display text-2xl font-extrabold text-[#3B1F16] sm:text-3xl">
+                {cat}
+              </h2>
+              <span class="h-1 flex-1 rounded-full bg-[#3B1F16]/15"></span>
+            </div>
+
+            <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {TOOLS.filter((t) => t.category === cat).map((tool) => (
+                <a
+                  href={withBase(`${tool.slug}/`)}
+                  class="comic-card comic-card-hover group flex flex-col justify-between bg-white p-5 no-underline"
+                >
+                  <div>
+                    <div class="mb-3 flex items-start justify-between gap-2">
+                      <span
+                        class="comic-pill text-[11px] text-[#3B1F16]"
+                        style={`background-color: ${tool.accentColor}`}
+                      >
+                        {tool.badge}
+                      </span>
+                      <PigMascot variant={tool.pigVariant} size={74} className="transition-transform group-hover:scale-110" />
+                    </div>
+                    <h3 class="font-display text-xl font-extrabold text-[#3B1F16] group-hover:text-[#FF5470]">
+                      {tool.shortName}
+                    </h3>
+                    <p class="mt-1.5 text-xs leading-relaxed font-bold text-[#5C3629] sm:text-sm">
+                      {tool.tagline}
+                    </p>
+                  </div>
+
+                  <div class="mt-4 flex items-center justify-between border-t-2 border-[#3B1F16]/10 pt-3">
+                    <span class="text-[11px] font-extrabold text-[#15803D]">100% Client-Side</span>
+                    <span class="font-display text-xs font-extrabold text-[#FF5470]">Launch Tool →</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <!-- AEO Quick Answer & Privacy Overview -->
+      <article class="mt-14 grid gap-6 lg:grid-cols-12">
+        <section class="comic-card bg-white p-6 lg:col-span-7">
+          <span class="comic-pill mb-3 bg-[#FFD23F] text-[#3B1F16]">Quick Answer • Why PigTure Perfect?</span>
+          <h2 class="font-display text-2xl font-extrabold text-[#3B1F16]">
+            What Is PigTure Perfect?
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed font-semibold text-[#4B2B20] sm:text-base">
+            <strong>PigTure Perfect</strong> is a privacy-first, zero-backend browser image editing suite hosted statically on GitHub Pages. Unlike cloud editors that upload your personal photos to remote servers, PigTure Perfect executes every algorithm — from Lanczos-3 resampling, 3×3 projective homography deskewing, and Telea Fast Marching inpainting to UPNG palette quantization, opentype.js font glyph extraction, layered PSD writing, and `.cube` 3D LUT color grading — strictly on your own CPU and GPU inside your browser tab.
+          </p>
+          <div class="mt-5 grid gap-3 sm:grid-cols-2">
+            {[
+              ['Zero Cloud Uploads', 'Private family photos, IDs, receipts, and client proofs never touch a remote server.'],
+              ['Pro Math Engines', 'Real Lanczos-3, Catmull-Rom bicubic, DLT homography, Telea FMM, and trilinear 3D LUTs.'],
+              ['Pro File Formats', 'Export layered PSD, print TIFF, high-DPI PDF, multi-size ICO, GIF, WebM, SVG, and ZIPs.'],
+              ['Instant 1-Click Samples', 'Every tool includes a rich built-in sample image so you can test features immediately.'],
+            ].map(([title, desc]) => (
+              <div class="rounded-2xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-3.5">
+                <h3 class="font-display text-sm font-extrabold text-[#FF5470]">{title}</h3>
+                <p class="mt-1 text-xs font-bold text-[#5C3629]">{desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section class="comic-card-pink p-6 lg:col-span-5">
+          <h2 class="font-display text-2xl font-extrabold text-[#3B1F16]">
+            Frequently Asked Questions
+          </h2>
+          <div class="mt-4 space-y-3">
+            {homeFaqs.map((faq) => (
+              <details class="rounded-2xl border-2 border-[#3B1F16] bg-white p-3.5" open>
+                <summary class="cursor-pointer font-display text-sm font-bold text-[#3B1F16]">
+                  {faq.question}
+                </summary>
+                <p class="mt-2 text-xs leading-relaxed font-semibold text-[#5C3629] sm:text-sm">
+                  {faq.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+      </article>
+    </main>
+
+    <SiteFooter />
+  </body>
+</html>

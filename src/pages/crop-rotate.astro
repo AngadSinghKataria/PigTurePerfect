@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { CropRotateTool } from '@/components/tools/CropRotateTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('crop-rotate');
+---
+
+<ToolPageLayout tool={tool}>
+  <CropRotateTool client:load />
+</ToolPageLayout>

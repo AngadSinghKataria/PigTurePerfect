@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { AddWatermarkTool } from '@/components/tools/AddWatermarkTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('add-watermark');
+---
+
+<ToolPageLayout tool={tool}>
+  <AddWatermarkTool client:load />
+</ToolPageLayout>

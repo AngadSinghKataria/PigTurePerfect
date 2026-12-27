@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { RemoveBgTool } from '@/components/tools/RemoveBgTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('remove-background');
+---
+
+<ToolPageLayout tool={tool}>
+  <RemoveBgTool client:load />
+</ToolPageLayout>

@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { TextFontsTool } from '@/components/tools/TextFontsTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('text-fonts');
+---
+
+<ToolPageLayout tool={tool}>
+  <TextFontsTool client:load />
+</ToolPageLayout>

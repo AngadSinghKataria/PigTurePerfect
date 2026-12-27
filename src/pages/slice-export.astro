@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { SliceExportTool } from '@/components/tools/SliceExportTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('slice-export');
+---
+
+<ToolPageLayout tool={tool}>
+  <SliceExportTool client:load />
+</ToolPageLayout>

@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { VideoGifTool } from '@/components/tools/VideoGifTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('video-gif-workflow');
+---
+
+<ToolPageLayout tool={tool}>
+  <VideoGifTool client:load />
+</ToolPageLayout>

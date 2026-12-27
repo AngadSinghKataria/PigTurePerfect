@@ -1,0 +1,358 @@
+@import "tailwindcss";
+
+:root {
+  --pig-pink: #ff85b3;
+  --pig-blush: #ffb8d9;
+  --pig-petal: #fff0f6;
+  --pig-cream: #fff9f2;
+  --pig-ink: #3b1f16;
+  --pig-coral: #ff5470;
+  --pig-yellow: #ffd23f;
+  --pig-green: #57cc99;
+  --pig-sky: #38bdf8;
+  --pig-lavender: #c4b5fd;
+  --pig-shadow: 4px 4px 0 #3b1f16;
+  --pig-shadow-lg: 6px 6px 0 #3b1f16;
+  --pig-shadow-sm: 2px 2px 0 #3b1f16;
+}
+
+@layer base {
+  html {
+    font-family: 'Nunito', 'Quicksand', ui-rounded, 'Segoe UI', system-ui, sans-serif;
+    background-color: var(--pig-cream);
+    color: var(--pig-ink);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Fredoka', 'Baloo 2', ui-rounded, system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--pig-cream);
+    background-image:
+      radial-gradient(rgba(255, 133, 179, 0.22) 1.5px, transparent 1.5px),
+      radial-gradient(rgba(255, 210, 63, 0.16) 1.5px, transparent 1.5px);
+    background-size: 28px 28px;
+    background-position: 0 0, 14px 14px;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+/* Comic cards & tactile cartoon chrome */
+.comic-card {
+  background: #ffffff;
+  border: 3px solid var(--pig-ink);
+  border-radius: 22px;
+  box-shadow: var(--pig-shadow);
+}
+
+.comic-card-pink {
+  background: var(--pig-petal);
+  border: 3px solid var(--pig-ink);
+  border-radius: 22px;
+  box-shadow: var(--pig-shadow);
+}
+
+.comic-card-yellow {
+  background: #fff8d6;
+  border: 3px solid var(--pig-ink);
+  border-radius: 22px;
+  box-shadow: var(--pig-shadow);
+}
+
+.comic-card-hover {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
+}
+
+.comic-card-hover:hover {
+  transform: translate(-2px, -3px);
+  box-shadow: 6px 7px 0 var(--pig-ink);
+}
+
+.comic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-family: 'Fredoka', 'Baloo 2', ui-rounded, sans-serif;
+  font-weight: 600;
+  border: 2.5px solid var(--pig-ink);
+  border-radius: 14px;
+  box-shadow: 3px 3px 0 var(--pig-ink);
+  padding: 0.55rem 1.05rem;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+}
+
+.comic-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--pig-ink);
+}
+
+.comic-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--pig-ink);
+}
+
+.comic-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.comic-btn-primary {
+  background: var(--pig-coral);
+  color: #ffffff;
+}
+
+.comic-btn-pink {
+  background: var(--pig-pink);
+  color: var(--pig-ink);
+}
+
+.comic-btn-yellow {
+  background: var(--pig-yellow);
+  color: var(--pig-ink);
+}
+
+.comic-btn-green {
+  background: var(--pig-green);
+  color: var(--pig-ink);
+}
+
+.comic-btn-sky {
+  background: var(--pig-sky);
+  color: var(--pig-ink);
+}
+
+.comic-btn-white {
+  background: #ffffff;
+  color: var(--pig-ink);
+}
+
+.comic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: 'Fredoka', ui-rounded, sans-serif;
+  font-weight: 600;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.7rem;
+  border: 2px solid var(--pig-ink);
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 var(--pig-ink);
+}
+
+.comic-sticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: 'Fredoka', ui-rounded, sans-serif;
+  font-weight: 700;
+  border: 2.5px solid var(--pig-ink);
+  border-radius: 12px;
+  padding: 0.25rem 0.7rem;
+  box-shadow: 3px 3px 0 var(--pig-ink);
+  transform: rotate(-2.5deg);
+}
+
+.speech-bubble {
+  position: relative;
+  background: #ffffff;
+  border: 2.5px solid var(--pig-ink);
+  border-radius: 18px;
+  box-shadow: 3px 3px 0 var(--pig-ink);
+  padding: 0.75rem 1rem;
+}
+
+.speech-bubble::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-right: 12px solid var(--pig-ink);
+}
+
+.speech-bubble::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-right: 9px solid #ffffff;
+}
+
+@media (max-width: 768px) {
+  .speech-bubble::before,
+  .speech-bubble::after {
+    display: none;
+  }
+}
+
+.comic-input {
+  border: 2.5px solid var(--pig-ink);
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 0.45rem 0.7rem;
+  color: var(--pig-ink);
+  font-weight: 600;
+  outline: none;
+}
+
+.comic-input:focus {
+  box-shadow: 0 0 0 3px rgba(255, 133, 179, 0.45);
+}
+
+/* Transparency checkerboard for canvas workspaces */
+.checkerboard-bg {
+  background-color: #f8f5f2;
+  background-image:
+    linear-gradient(45deg, #e7dcd5 25%, transparent 25%),
+    linear-gradient(-45deg, #e7dcd5 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e7dcd5 75%),
+    linear-gradient(-45deg, transparent 75%, #e7dcd5 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.halftone-banner {
+  background-image: radial-gradient(rgba(59, 31, 22, 0.08) 1.5px, transparent 1.5px);
+  background-size: 12px 12px;
+}
+}
+
+/* Pig animations */
+@keyframes pigFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes earWiggleLeft {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-8deg); }
+  75% { transform: rotate(4deg); }
+}
+
+@keyframes earWiggleRight {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(8deg); }
+  75% { transform: rotate(-4deg); }
+}
+
+@keyframes snoutTwitch {
+  0%, 88%, 100% { transform: scale(1) translateY(0); }
+  92% { transform: scale(1.06, 0.94) translateY(-1.5px); }
+  96% { transform: scale(0.97, 1.04) translateY(1px); }
+}
+
+@keyframes tailWag {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes sparklePulse {
+  0%, 100% { transform: scale(0.85) rotate(0deg); opacity: 0.7; }
+  50% { transform: scale(1.2) rotate(18deg); opacity: 1; }
+}
+
+@keyframes marchingAnts {
+  to { stroke-dashoffset: -16; }
+}
+
+.pig-float {
+  animation: pigFloat 3.4s ease-in-out infinite;
+}
+
+.pig-ear-left {
+  transform-origin: 55px 52px;
+  animation: earWiggleLeft 3.6s ease-in-out infinite;
+}
+
+.pig-ear-right {
+  transform-origin: 145px 52px;
+  animation: earWiggleRight 3.6s ease-in-out infinite 0.3s;
+}
+
+.pig-snout {
+  transform-origin: 100px 108px;
+  animation: snoutTwitch 4.2s ease-in-out infinite;
+}
+
+.pig-tail {
+  transform-origin: 162px 136px;
+  animation: tailWag 1.8s ease-in-out infinite;
+}
+
+.pig-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sparklePulse 2.4s ease-in-out infinite;
+}
+
+.marching-ants {
+  animation: marchingAnts 0.75s linear infinite;
+}
+
+/* Range slider cartoon style */
+input[type='range'].pig-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  background: #ffe3ef;
+  border: 2px solid var(--pig-ink);
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type='range'].pig-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pig-coral);
+  border: 2.5px solid var(--pig-ink);
+  box-shadow: 1.5px 1.5px 0 var(--pig-ink);
+  cursor: pointer;
+}
+
+input[type='range'].pig-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pig-coral);
+  border: 2.5px solid var(--pig-ink);
+  box-shadow: 1.5px 1.5px 0 var(--pig-ink);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pig-float,
+  .pig-ear-left,
+  .pig-ear-right,
+  .pig-snout,
+  .pig-tail,
+  .pig-sparkle,
+  .marching-ants {
+    animation: none !important;
+  }
+  .comic-card-hover,
+  .comic-btn {
+    transition: none !important;
+  }
+}
