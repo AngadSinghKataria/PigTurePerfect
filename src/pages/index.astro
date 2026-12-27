@@ -37,7 +37,7 @@ const schemas = [
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description:
-      `PigTure Perfect is a free, super-friendly, 100% private online photo editor and ${TOOLS.length}-tool creative studio by the Frolicking Piggy team. Edit in layers, remove backgrounds, blur faces, shrink file sizes, format passport & exam photos, check marketplace product listings, clean SVGs, build responsive srcset packs, convert formats, and make GIFs right in your browser with zero uploads.`,
+      `PigTure Perfect is a free, super-friendly, 100% private online photo editor and ${TOOLS.length}-tool creative studio by the Frolicking Piggy team. Edit in layers, remove backgrounds, blur faces, shrink file sizes, format passport & exam photos, check marketplace product listings, clean SVGs, build responsive srcset packs, test seamless textures, prep AI datasets, convert formats, and make GIFs right in your browser with zero uploads.`,
     featureList: TOOLS.map((t) => t.name),
   },
   {
@@ -64,7 +64,7 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
   <head>
     <BaseHead
       title={`PigTure Perfect — Free Private Online Photo Editor & ${TOOLS.length} Fun Image Tools (No Sign-Up)`}
-      description="Edit photos for free right in your browser — 100% private on your device with zero uploads! Remove backgrounds, blur faces, format passport & exam photos, check Amazon/Etsy product shots, shrink file sizes for Discord/email, edit in layers, erase photobombers, add filters & meme text, clean SVGs, build responsive srcset & BlurHash packs, convert PNG/JPG/WebP/PDF/PSD, and make GIFs."
+      description="Edit photos for free right in your browser — 100% private on your device with zero uploads! Remove backgrounds, blur faces, format passport & exam photos, check Amazon/Etsy product shots, shrink file sizes for Discord/email, edit in layers, erase photobombers, add filters & meme text, clean SVGs, build responsive srcset & BlurHash packs, test seamless textures, prep LoRA datasets, convert PNG/JPG/WebP/PDF/PSD, and make GIFs."
       canonicalPath=""
       schemas={schemas}
     />
@@ -202,7 +202,7 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
             What Is PigTure Perfect?
           </h2>
           <p class="mt-3 text-sm leading-relaxed font-semibold text-[#4B2B20] sm:text-base">
-            <strong>PigTure Perfect</strong> is a free, super-approachable photo editor and {TOOLS.length}-tool creative studio built by the Frolicking Piggy team. Unlike regular editing sites that upload your personal photos to someone else’s server, PigTure Perfect does every edit right inside your own browser tab — whether you’re removing a background, blurring faces, formatting passport &amp; exam photos, auditing Amazon/Etsy product listings, shrinking a picture for Discord or email, cleaning SVGs, building responsive `srcset` &amp; BlurHash packs, slicing an Instagram 3×3 grid, erasing a photobomber, adding movie-style `.cube` filters, or exporting PNG, JPG, WebP, GIF, PDF, TIFF, SVG, and layered Photoshop PSD files.
+            <strong>PigTure Perfect</strong> is a free, super-approachable photo editor and {TOOLS.length}-tool creative studio built by the Frolicking Piggy team. Unlike regular editing sites that upload your personal photos to someone else’s server, PigTure Perfect does every edit right inside your own browser tab — whether you’re removing a background, blurring faces, formatting passport &amp; exam photos, auditing Amazon/Etsy product listings, shrinking a picture for Discord or email, cleaning SVGs, building responsive `srcset` &amp; BlurHash packs, slicing an Instagram 3×3 grid, erasing a photobomber, adding movie-style `.cube` filters, testing &amp; fixing seamless textures, preparing LoRA training datasets, or exporting PNG, JPG, WebP, GIF, PDF, TIFF, SVG, and layered Photoshop PSD files.
           </p>
           <div class="mt-5 grid gap-3 sm:grid-cols-2">
             {[

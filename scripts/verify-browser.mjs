@@ -75,6 +75,8 @@ const ROUTES = [
   '/responsive-srcset-blurhash/',
   '/id-exam-photo/',
   '/marketplace-checker/',
+  '/seamless-tile-checker/',
+  '/dataset-prep/',
 ];
 
 const browser = await chromium.launch({
@@ -317,6 +319,55 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-marketplace-checker.png'), fullPage: false });
   saveShotCopy('tool-marketplace-checker.png');
 
+  // 4b. New Tools (PR 4) — Seamless Tile & Texture Checker + Dataset & LoRA Prep Studio E2E + Screenshots
+  await page.goto(`${ORIGIN}${BASE}/seamless-tile-checker/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-seam-score]').waitFor({ state: 'visible', timeout: 5000 });
+  const scoreBefore = Number((await page.locator('[data-seam-score]').textContent())?.trim() || '0');
+  if (!(scoreBefore > 0 && scoreBefore < 70)) {
+    errors.push(`Seamless Tile sample expected low initial score (<70), got ${scoreBefore}`);
+  }
+  await page.getByRole('button', { name: /Edge Heatmap/i }).click();
+  await page.getByRole('button', { name: /50% Offset/i }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: /1-Click Fix Seams/i }).click();
+  await page.locator('[data-seam-status]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(250);
+  const scoreAfter = Number((await page.locator('[data-seam-score]').textContent())?.trim() || '0');
+  if (scoreAfter < 90 || scoreAfter <= scoreBefore) {
+    errors.push(`Seamless Tile 1-Click Fix expected score >=90 (was ${scoreBefore}), got ${scoreAfter}`);
+  }
+  // Show clean repaired 3x3 pattern without heatmap/offset overlay for crisp verification screenshot
+  await page.getByRole('button', { name: /Edge Heatmap/i }).click();
+  await page.getByRole('button', { name: /50% Offset/i }).click();
+  await page.waitForTimeout(250);
+  await page.locator('[data-seam-scoreboard]').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-seamless-tile.png'), fullPage: false });
+  saveShotCopy('tool-seamless-tile.png');
+
+  await page.goto(`${ORIGIN}${BASE}/dataset-prep/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-dataset-card]').first().waitFor({ state: 'visible', timeout: 5000 });
+  const sampleCards = await page.locator('[data-dataset-card]').count();
+  if (sampleCards !== 3) {
+    errors.push(`Dataset Prep expected 3 built-in sample cards, found ${sampleCards}`);
+  }
+  // Test bulk trigger word + tag chip addition + preset switching
+  const triggerInput = page.getByLabel('Trigger word');
+  await triggerInput.fill('ohwx_piggy');
+  await page.getByRole('button', { name: /Prepend All/i }).click();
+  await page.locator('[data-dataset-status]').waitFor({ state: 'visible', timeout: 5000 });
+  const addTagInput = page.getByLabel('Add new tag');
+  await addTagInput.fill('vibrant lighting');
+  await page.getByRole('button', { name: /^Add Tag$/i }).click();
+  const tagChipCount = await page.locator('[data-tag-chip]').count();
+  if (tagChipCount < 4) {
+    errors.push(`Dataset Prep expected >=4 tag chips after adding tag, found ${tagChipCount}`);
+  }
+  await page.locator('[data-dataset-card]').first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-dataset-prep.png'), fullPage: false });
+  saveShotCopy('tool-dataset-prep.png');
+
   // 5. Mobile Viewport Check (390x844) across all routes + footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
@@ -501,7 +552,7 @@ try {
     await vpCtx.close();
   }
 
-  // 6. Mobile interactive zero-overflow checks for /svg-optimizer/ and /responsive-srcset-blurhash/ (390x844 & 360x800)
+  // 6. Mobile interactive zero-overflow checks for PR 3 & PR 4 new tools (390x844 & 360x800)
   for (const vp of [
     { width: 390, height: 844 },
     { width: 360, height: 800 },
@@ -546,6 +597,21 @@ try {
       errors.push(
         `Mobile (${vpLabel}) horizontal overflow on /responsive-srcset-blurhash/ interactive: ${srcsetMobileOverflow.scrollW} > ${srcsetMobileOverflow.innerW}`
       );
+    }
+
+    // Seamless Tile & Dataset Prep interactive mobile zero-overflow checks
+    for (const toolRoute of ['/seamless-tile-checker/', '/dataset-prep/']) {
+      await vpPage.goto(`${ORIGIN}${BASE}${toolRoute}`, { waitUntil: 'networkidle' });
+      await vpPage.waitForTimeout(250);
+      const overflowCheck = await vpPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      if (overflowCheck.scrollWidth > overflowCheck.innerWidth) {
+        errors.push(
+          `Mobile (${vpLabel}) horizontal overflow on ${toolRoute}: scrollWidth=${overflowCheck.scrollWidth} > innerWidth=${overflowCheck.innerWidth}`
+        );
+      }
     }
 
     await vpCtx.close();

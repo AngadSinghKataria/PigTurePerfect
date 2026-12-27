@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { SeamlessTileTool } from '@/components/tools/SeamlessTileTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('seamless-tile-checker');
+---
+
+<ToolPageLayout tool={tool}>
+  <SeamlessTileTool client:load />
+</ToolPageLayout>
