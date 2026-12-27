@@ -121,7 +121,7 @@ export const TOOLS: ToolMeta[] = [
       {
         label: 'Cutout & Mask Tools',
         value:
-          'Box, Oval, Freehand Lasso, Shape Cutout, Curve Pen, Magic Wand, AI Magic Cutout (Select Subject), Paint-to-Hide Masks & Shape Clipping Masks',
+          'Box, Oval, Freehand Lasso, Shape Cutout, Magnet Lasso (edge snapping), Quick Select Brush, Curve Pen, Magic Wand (AA + All Layers), Color Range, Refine Hair & Edges (Guided Filter + Halo Cleanup), Modify Cutout (Expand/Contract/Border/Smooth/Feather/Transform), Saved Channels & AI Magic Cutout',
       },
       { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, and .pigture.json project files' },
     ],

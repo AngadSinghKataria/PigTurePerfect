@@ -11,17 +11,15 @@ import {
   buildAiSubjectSelection,
   buildBezierSelection,
   buildEllipseSelection,
-  buildMagicWandSelection,
-  buildPolygonSelection,
   buildRectSelection,
   combineSelections,
   createFullSelection,
-  featherSelection,
   hasActiveSelection,
   invertSelection,
   type SelectionCombineMode,
   type SelectionMask,
 } from '@/lib/engines/selection';
+import type { RawBitmap } from '@/lib/engines/resample';
 import { createSampleCanvas } from '@/lib/sampleImages';
 import {
   clampZoom,
@@ -41,6 +39,13 @@ import {
   type RecoveryMeta,
 } from './persistence/idbRecovery';
 import { registerPhase1Defaults } from './registries';
+import { extractSelectionContours, type SelectionContours } from './selection/contourAnts';
+import {
+  rasterizePolygonMask,
+  snapMagneticPath,
+  type MagneticEdgeMap,
+} from './selection/magneticLasso';
+import { featherSelectionFast, transformSelectionMask } from './selection/modifySelection';
 import { AssetStore, TileStore, type TileDiff } from './tileStore';
 import {
   BLEND_MODE_META,
@@ -61,12 +66,16 @@ import {
   type LayerKind,
   type LayerLockFlags,
   type LayerStylesConfig,
+  type SavedSelectionChannel,
+  type SelectionTransformDraft,
   type StudioDocument,
   type StudioLayerNode,
   type ToolId,
   type WorkspaceMode,
 } from './types';
 import { LAYER_STYLE_PRESETS } from './compositor/layerStyleShaders';
+import type { ModifySelectionOp } from './worker/protocol';
+import { StudioWorkerClient, WorkerCancelledError } from './worker/workerClient';
 
 export interface SplitViewState {
   enabled: boolean;
@@ -86,12 +95,28 @@ export interface StudioUISnapshot {
   showMaskOverlay: boolean;
   splitBeforeAfter: SplitViewState;
   selection: SelectionMask | null;
+  selectionContours: SelectionContours | null;
   hasSelection: boolean;
   selCombine: SelectionCombineMode;
   wandTolerance: number;
   wandContiguous: boolean;
+  wandAntiAlias: boolean;
+  wandSampleAllLayers: boolean;
   selFeather: number;
+  quickBrushSize: number;
+  quickBrushMode: 'add' | 'subtract';
+  quickBrushSensitivity: number;
+  quickSampleAllLayers: boolean;
+  magneticSearchWidth: number;
+  magneticEdgeWeight: number;
+  magneticAnchors: Array<{ x: number; y: number }>;
+  magneticCommittedPoints: Array<{ x: number; y: number }>;
   polyPoints: Array<{ x: number; y: number }>;
+  savedChannels: ReadonlyArray<SavedSelectionChannel>;
+  selectionTransform: SelectionTransformDraft | null;
+  selectionBusy: boolean;
+  colorRangeModalOpen: boolean;
+  refineEdgeModalOpen: boolean;
   maskBrushVal: 0 | 128 | 255;
   maskBrushSize: number;
   maskBrushHardness: number;
@@ -160,6 +185,7 @@ export class StudioEngine {
   public readonly tileStore = new TileStore();
   public readonly assetStore = new AssetStore();
   public readonly history = new HistoryManager();
+  public readonly workerClient = new StudioWorkerClient();
   public compositor: StudioCompositor;
 
   private targetCanvas: HTMLCanvasElement | null = null;
@@ -181,11 +207,32 @@ export class StudioEngine {
   };
 
   private selection: SelectionMask | null = null;
+  private selectionContours: SelectionContours | null = null;
   private selCombine: SelectionCombineMode = 'replace';
   private wandTolerance = 32;
   private wandContiguous = true;
+  private wandAntiAlias = true;
+  private wandSampleAllLayers = true;
   private selFeather = 0;
+  private quickBrushSize = 28;
+  private quickBrushMode: 'add' | 'subtract' = 'add';
+  private quickBrushSensitivity = 36;
+  private quickSampleAllLayers = true;
+  private magneticSearchWidth = 22;
+  private magneticEdgeWeight = 0.85;
+  private magneticAnchors: Array<{ x: number; y: number }> = [];
+  private magneticCommittedPoints: Array<{ x: number; y: number }> = [];
+  private magneticSegmentCounts: number[] = [];
+  private magneticLivePreview: Array<{ x: number; y: number }> = [];
+  private magneticEdgeMap: MagneticEdgeMap | null = null;
+  private magneticEdgeLoading = false;
   private polyPoints: Array<{ x: number; y: number }> = [];
+  private savedChannels: SavedSelectionChannel[] = [];
+  private selectionTransform: SelectionTransformDraft | null = null;
+  private selectionTransformBaseMask: SelectionMask | null = null;
+  private selectionBusy = false;
+  private colorRangeModalOpen = false;
+  private refineEdgeModalOpen = false;
 
   private maskBrushVal: 0 | 128 | 255 = 0;
   private maskBrushSize = 36;
@@ -316,8 +363,11 @@ export class StudioEngine {
     this.doc.layersById[titleLayer.id] = titleLayer;
     this.doc.rootOrder = [baseLayer.id, titleLayer.id];
     this.activeLayerId = baseLayer.id;
-    this.selection = null;
+    this.setSelectionInternal(null);
     this.polyPoints = [];
+    this.resetMagneticState();
+    this.magneticEdgeMap = null;
+    this.savedChannels = [];
     this.cropDraft = null;
 
     const thumb = this.captureThumbnail();
@@ -398,12 +448,28 @@ export class StudioEngine {
       showMaskOverlay: this.showMaskOverlay,
       splitBeforeAfter: { ...this.splitBeforeAfter },
       selection: this.selection,
-      hasSelection: hasActiveSelection(this.selection),
+      selectionContours: this.selectionContours,
+      hasSelection: Boolean(this.selectionContours && !this.selectionContours.isEmpty),
       selCombine: this.selCombine,
       wandTolerance: this.wandTolerance,
       wandContiguous: this.wandContiguous,
+      wandAntiAlias: this.wandAntiAlias,
+      wandSampleAllLayers: this.wandSampleAllLayers,
       selFeather: this.selFeather,
+      quickBrushSize: this.quickBrushSize,
+      quickBrushMode: this.quickBrushMode,
+      quickBrushSensitivity: this.quickBrushSensitivity,
+      quickSampleAllLayers: this.quickSampleAllLayers,
+      magneticSearchWidth: this.magneticSearchWidth,
+      magneticEdgeWeight: this.magneticEdgeWeight,
+      magneticAnchors: this.magneticAnchors,
+      magneticCommittedPoints: this.magneticCommittedPoints,
       polyPoints: this.polyPoints,
+      savedChannels: this.savedChannels,
+      selectionTransform: this.selectionTransform ? { ...this.selectionTransform } : null,
+      selectionBusy: this.selectionBusy,
+      colorRangeModalOpen: this.colorRangeModalOpen,
+      refineEdgeModalOpen: this.refineEdgeModalOpen,
       maskBrushVal: this.maskBrushVal,
       maskBrushSize: this.maskBrushSize,
       maskBrushHardness: this.maskBrushHardness,
@@ -546,6 +612,7 @@ export class StudioEngine {
     const next = deepCloneDoc(this.doc);
     mutator(next);
     this.doc = next;
+    this.magneticEdgeMap = null;
     this.renderNow(false);
     const thumb = this.captureThumbnail();
     this.history.push(label, prev, next, tileDiffs, thumb);
@@ -805,8 +872,11 @@ export class StudioEngine {
       this.activeLayerId = paintLayer.id;
     }
 
-    this.selection = null;
+    this.setSelectionInternal(null);
     this.polyPoints = [];
+    this.resetMagneticState();
+    this.magneticEdgeMap = null;
+    this.savedChannels = [];
     this.cropDraft = null;
     this.newDocModalOpen = false;
     this.fitToViewport();
@@ -856,7 +926,7 @@ export class StudioEngine {
       }
     });
 
-    this.selection = null;
+    this.setSelectionInternal(null);
     this.resizeCanvasModalOpen = false;
     this.fitToViewport();
     this.statusMessage = `Canvas resized to ${nw}×${nh}px!`;
@@ -938,7 +1008,7 @@ export class StudioEngine {
     });
 
     this.cropDraft = null;
-    this.selection = null;
+    this.setSelectionInternal(null);
     this.activeTool = 'move';
     this.fitToViewport();
     this.statusMessage = `Cropped canvas to ${this.doc.width}×${this.doc.height}px!`;
@@ -958,6 +1028,9 @@ export class StudioEngine {
     if (this.activeTool === 'crop' && tool !== 'crop') {
       this.cropDraft = null;
     }
+    if (this.activeTool === 'sel-magnetic' && tool !== 'sel-magnetic') {
+      this.resetMagneticState();
+    }
     this.activeTool = tool;
     if (tool === 'crop' && !this.cropDraft) {
       this.startCrop();
@@ -968,6 +1041,9 @@ export class StudioEngine {
       if (layer?.kind === 'image' && layer.transform.warpMode !== 'perspective') {
         this.updateActiveLayer({ transform: { ...layer.transform, warpMode: 'perspective' } }, true, 'Enabled 3D Tilt');
       }
+    }
+    if (tool === 'sel-magnetic') {
+      void this.ensureMagneticEdgeMap();
     }
     this.emitUiChange();
   }
@@ -987,8 +1063,65 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
+  public setWandAntiAlias(antiAlias: boolean): void {
+    this.wandAntiAlias = antiAlias;
+    this.emitUiChange();
+  }
+
+  public setWandSampleAllLayers(sampleAll: boolean): void {
+    this.wandSampleAllLayers = sampleAll;
+    this.emitUiChange();
+  }
+
   public setSelFeather(px: number): void {
     this.selFeather = Math.max(0, Math.min(32, px));
+    this.emitUiChange();
+  }
+
+  public setQuickBrushSize(size: number): void {
+    this.quickBrushSize = Math.max(6, Math.min(160, Math.round(size)));
+    this.emitUiChange();
+  }
+
+  public setQuickBrushMode(mode: 'add' | 'subtract'): void {
+    this.quickBrushMode = mode;
+    this.emitUiChange();
+  }
+
+  public setQuickBrushSensitivity(val: number): void {
+    this.quickBrushSensitivity = Math.max(5, Math.min(90, Math.round(val)));
+    this.emitUiChange();
+  }
+
+  public setQuickSampleAllLayers(sampleAll: boolean): void {
+    this.quickSampleAllLayers = sampleAll;
+    this.emitUiChange();
+  }
+
+  public setMagneticSearchWidth(width: number): void {
+    this.magneticSearchWidth = Math.max(8, Math.min(48, Math.round(width)));
+    this.emitUiChange();
+  }
+
+  public setMagneticEdgeWeight(weight: number): void {
+    this.magneticEdgeWeight = Math.max(0.2, Math.min(1, weight));
+    this.emitUiChange();
+  }
+
+  public setColorRangeModalOpen(open: boolean): void {
+    this.colorRangeModalOpen = open;
+    if (!open) this.workerClient.cancelChannel('color-range-preview');
+    this.emitUiChange();
+  }
+
+  public setRefineEdgeModalOpen(open: boolean): void {
+    if (open && !hasActiveSelection(this.selection)) {
+      this.statusMessage = 'Make a cutout selection first, then click Refine Hair & Edges!';
+      this.emitUiChange();
+      return;
+    }
+    this.refineEdgeModalOpen = open;
+    if (!open) this.workerClient.cancelChannel('refine-edge-preview');
     this.emitUiChange();
   }
 
@@ -2039,38 +2172,108 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
-  // --- Selection Operations ---
+  // --- Selection Operations (Phase 4 Pro Selection Suite + Transferable Worker RPC) ---
 
-  public applyNewSelection(incoming: SelectionMask): void {
-    const feathered = this.selFeather > 0 ? featherSelection(incoming, this.selFeather) : incoming;
-    this.selection = combineSelections(this.selection, feathered, this.selCombine);
+  private setSelectionInternal(mask: SelectionMask | null): void {
+    if (!mask || !hasActiveSelection(mask)) {
+      this.selection = null;
+      this.selectionContours = null;
+      return;
+    }
+    this.selection = mask;
+    this.selectionContours = extractSelectionContours(mask, 128);
+  }
+
+  private resetMagneticState(): void {
+    this.magneticAnchors = [];
+    this.magneticCommittedPoints = [];
+    this.magneticSegmentCounts = [];
+    this.magneticLivePreview = [];
+  }
+
+  public getMagneticLivePreview(): ReadonlyArray<{ x: number; y: number }> {
+    return this.magneticLivePreview;
+  }
+
+  public getSelectionSourceBitmap(sampleAllLayers = true): RawBitmap {
+    const active = this.getActiveLayer();
+    const canvas =
+      !sampleAllLayers && active && active.kind !== 'adjustment'
+        ? this.compositor.renderSingleLayerFullRes(active.id, this.doc, this.tileStore, this.assetStore)
+        : this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+    return canvasToBitmap(canvas);
+  }
+
+  public applyNewSelection(
+    incoming: SelectionMask,
+    combineOverride?: SelectionCombineMode
+  ): void {
+    const feathered = this.selFeather > 0 ? featherSelectionFast(incoming, this.selFeather) : incoming;
+    const mode = combineOverride ?? this.selCombine;
+    const combined = combineSelections(this.selection, feathered, mode);
+    this.setSelectionInternal(combined);
     this.emitUiChange();
   }
 
-  public selectRect(x: number, y: number, w: number, h: number): void {
+  public selectRect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    combineOverride?: SelectionCombineMode
+  ): void {
     if (Math.abs(w) < 3 || Math.abs(h) < 3) return;
-    this.applyNewSelection(buildRectSelection(this.doc.width, this.doc.height, x, y, w, h));
-    this.statusMessage = 'Selected rectangle area! Click "Cutout → Mask" to hide everything outside.';
+    this.applyNewSelection(
+      buildRectSelection(this.doc.width, this.doc.height, x, y, w, h),
+      combineOverride
+    );
+    this.statusMessage = 'Selected rectangle area! Click "Cutout → Mask" or "Refine Hair & Edges".';
     this.emitUiChange();
   }
 
-  public selectEllipse(x: number, y: number, w: number, h: number): void {
+  public selectEllipse(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    combineOverride?: SelectionCombineMode
+  ): void {
     if (Math.abs(w) < 3 || Math.abs(h) < 3) return;
-    this.applyNewSelection(buildEllipseSelection(this.doc.width, this.doc.height, x, y, w, h));
+    this.applyNewSelection(
+      buildEllipseSelection(this.doc.width, this.doc.height, x, y, w, h),
+      combineOverride
+    );
     this.statusMessage = 'Selected oval area!';
     this.emitUiChange();
   }
 
-  public selectLasso(points: Array<{ x: number; y: number }>): void {
+  public selectLasso(
+    points: Array<{ x: number; y: number }>,
+    combineOverride?: SelectionCombineMode
+  ): void {
     if (points.length < 3) return;
-    this.applyNewSelection(buildPolygonSelection(this.doc.width, this.doc.height, points));
+    const maskData = rasterizePolygonMask(this.doc.width, this.doc.height, points);
+    this.applyNewSelection(
+      { width: this.doc.width, height: this.doc.height, data: maskData },
+      combineOverride
+    );
     this.statusMessage = 'Selected your freehand lasso shape!';
     this.emitUiChange();
   }
 
   public addPolyPoint(pt: { x: number; y: number }): void {
     this.polyPoints = [...this.polyPoints, pt];
-    this.statusMessage = `Added point #${this.polyPoints.length}. Click "Turn Shape Into Cutout" when done!`;
+    this.statusMessage = `Added point #${this.polyPoints.length}. Click the first pin, press Enter, or click "Turn Shape Into Cutout" to finish!`;
+    this.emitUiChange();
+  }
+
+  public undoPolyPoint(): void {
+    if (this.polyPoints.length === 0) return;
+    this.polyPoints = this.polyPoints.slice(0, -1);
+    this.statusMessage =
+      this.polyPoints.length > 0
+        ? `Removed last point (${this.polyPoints.length} left).`
+        : 'Cleared traced shape points.';
     this.emitUiChange();
   }
 
@@ -2079,48 +2282,554 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
-  public closePolyPath(toMask = false): void {
+  public closePolyPath(toMask = false, combineOverride?: SelectionCombineMode): void {
     if (this.polyPoints.length < 3) return;
     const mask =
       this.activeTool === 'sel-pen'
         ? buildBezierSelection(this.doc.width, this.doc.height, this.polyPoints)
-        : buildPolygonSelection(this.doc.width, this.doc.height, this.polyPoints);
+        : {
+            width: this.doc.width,
+            height: this.doc.height,
+            data: rasterizePolygonMask(this.doc.width, this.doc.height, this.polyPoints),
+          };
     this.polyPoints = [];
     if (toMask) {
-      this.selection = mask;
+      this.setSelectionInternal(mask);
       this.applySelectionToLayerMask();
     } else {
-      this.applyNewSelection(mask);
+      this.applyNewSelection(mask, combineOverride);
       this.statusMessage = 'Your traced shape is now selected!';
       this.emitUiChange();
     }
   }
 
-  public runMagicWandAt(docX: number, docY: number): void {
-    const full = this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
-    const bmp = canvasToBitmap(full);
-    const mask = buildMagicWandSelection(bmp, docX, docY, this.wandTolerance, this.wandContiguous);
-    this.applyNewSelection(mask);
-    this.statusMessage = 'Magic Wand picked that matching color area!';
+  // --- Magnetic Lasso (Sobel Edge Map via Worker + Live Bounded Dijkstra Snapping) ---
+
+  public async ensureMagneticEdgeMap(): Promise<MagneticEdgeMap | null> {
+    if (
+      this.magneticEdgeMap &&
+      this.magneticEdgeMap.width === this.doc.width &&
+      this.magneticEdgeMap.height === this.doc.height
+    ) {
+      return this.magneticEdgeMap;
+    }
+    if (this.magneticEdgeLoading) return this.magneticEdgeMap;
+    this.magneticEdgeLoading = true;
+    try {
+      const bmp = this.getSelectionSourceBitmap(true);
+      const res = await this.workerClient.computeMagneticEdges(bmp, 'magnetic-edges');
+      this.magneticEdgeMap = res.edgeMap;
+      return res.edgeMap;
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = 'Could not analyze edges for Magnet Lasso.';
+        this.emitUiChange();
+      }
+      return null;
+    } finally {
+      this.magneticEdgeLoading = false;
+    }
+  }
+
+  public addMagneticAnchor(pt: { x: number; y: number }): void {
+    const clamped = {
+      x: Math.max(0, Math.min(this.doc.width - 1, Math.round(pt.x))),
+      y: Math.max(0, Math.min(this.doc.height - 1, Math.round(pt.y))),
+    };
+
+    if (this.magneticAnchors.length === 0) {
+      this.magneticAnchors = [clamped];
+      this.magneticCommittedPoints = [clamped];
+      this.magneticSegmentCounts = [1];
+      this.magneticLivePreview = [];
+      void this.ensureMagneticEdgeMap();
+      this.statusMessage = 'Magnet Lasso started! Move along an edge, click to drop pins, Backspace to undo, or click the start pin to close.';
+      this.emitUiChange();
+      return;
+    }
+
+    // Close loop if clicking near the first anchor with >=3 anchors
+    const first = this.magneticAnchors[0];
+    if (
+      this.magneticAnchors.length >= 3 &&
+      Math.hypot(clamped.x - first.x, clamped.y - first.y) <= Math.max(10, 14 / Math.max(0.25, this.camera.zoom))
+    ) {
+      this.closeMagneticLasso(false);
+      return;
+    }
+
+    const last = this.magneticAnchors[this.magneticAnchors.length - 1];
+    const snapped = this.magneticEdgeMap
+      ? snapMagneticPath(this.magneticEdgeMap, last, clamped, {
+          searchWidth: this.magneticSearchWidth,
+          edgeWeight: this.magneticEdgeWeight,
+        })
+      : [last, clamped];
+
+    const appended = snapped.slice(1);
+    this.magneticAnchors = [...this.magneticAnchors, clamped];
+    this.magneticCommittedPoints = [...this.magneticCommittedPoints, ...appended];
+    this.magneticSegmentCounts = [...this.magneticSegmentCounts, appended.length];
+    this.magneticLivePreview = [];
+    this.statusMessage = `Dropped Magnet pin #${this.magneticAnchors.length}. Press Backspace to undo last pin or Enter to finish!`;
+    this.emitUiChange();
+  }
+
+  public updateMagneticPreview(cursorPt: { x: number; y: number }): void {
+    if (this.magneticAnchors.length === 0) return;
+    const clamped = {
+      x: Math.max(0, Math.min(this.doc.width - 1, Math.round(cursorPt.x))),
+      y: Math.max(0, Math.min(this.doc.height - 1, Math.round(cursorPt.y))),
+    };
+    const last = this.magneticAnchors[this.magneticAnchors.length - 1];
+    if (this.magneticEdgeMap) {
+      this.magneticLivePreview = snapMagneticPath(this.magneticEdgeMap, last, clamped, {
+        searchWidth: this.magneticSearchWidth,
+        edgeWeight: this.magneticEdgeWeight,
+      });
+    } else {
+      this.magneticLivePreview = [last, clamped];
+    }
+    this.emitOverlayOnly();
+  }
+
+  public undoMagneticAnchor(): void {
+    if (this.magneticAnchors.length === 0) return;
+    if (this.magneticAnchors.length === 1) {
+      this.resetMagneticState();
+      this.statusMessage = 'Cleared Magnet Lasso pins.';
+      this.emitUiChange();
+      return;
+    }
+    const poppedCount = this.magneticSegmentCounts[this.magneticSegmentCounts.length - 1] ?? 1;
+    this.magneticAnchors = this.magneticAnchors.slice(0, -1);
+    this.magneticSegmentCounts = this.magneticSegmentCounts.slice(0, -1);
+    this.magneticCommittedPoints = this.magneticCommittedPoints.slice(
+      0,
+      Math.max(1, this.magneticCommittedPoints.length - poppedCount)
+    );
+    this.magneticLivePreview = [];
+    this.statusMessage = `Undid last Magnet pin (${this.magneticAnchors.length} left).`;
+    this.emitUiChange();
+  }
+
+  public closeMagneticLasso(toMask = false, combineOverride?: SelectionCombineMode): void {
+    if (this.magneticAnchors.length < 3) return;
+    const first = this.magneticAnchors[0];
+    const last = this.magneticAnchors[this.magneticAnchors.length - 1];
+    const closingSeg = this.magneticEdgeMap
+      ? snapMagneticPath(this.magneticEdgeMap, last, first, {
+          searchWidth: this.magneticSearchWidth,
+          edgeWeight: this.magneticEdgeWeight,
+        }).slice(1)
+      : [first];
+
+    const fullPoints = [...this.magneticCommittedPoints, ...closingSeg];
+    const maskData = rasterizePolygonMask(this.doc.width, this.doc.height, fullPoints);
+    const mask: SelectionMask = { width: this.doc.width, height: this.doc.height, data: maskData };
+    this.resetMagneticState();
+
+    if (toMask) {
+      this.setSelectionInternal(mask);
+      this.applySelectionToLayerMask();
+    } else {
+      this.applyNewSelection(mask, combineOverride);
+      this.statusMessage = 'Magnet Lasso snapped cleanly around your shape!';
+      this.emitUiChange();
+    }
+  }
+
+  public cancelMagneticLasso(): void {
+    if (this.magneticAnchors.length === 0) return;
+    this.resetMagneticState();
+    this.statusMessage = 'Cancelled Magnet Lasso trace.';
+    this.emitUiChange();
+  }
+
+  public undoLastSelectionAnchor(): void {
+    if (this.magneticAnchors.length > 0) {
+      this.undoMagneticAnchor();
+    } else if (this.polyPoints.length > 0) {
+      this.undoPolyPoint();
+    }
+  }
+
+  public confirmActiveSelectionPath(): void {
+    if (this.selectionTransform?.active) {
+      void this.applySelectionTransform();
+    } else if (this.magneticAnchors.length >= 3) {
+      this.closeMagneticLasso(false);
+    } else if (this.polyPoints.length >= 3) {
+      this.closePolyPath(false);
+    }
+  }
+
+  // --- Worker-Backed Magic Wand & Quick Select Brush ---
+
+  public async runMagicWandAt(
+    docX: number,
+    docY: number,
+    combineOverride?: SelectionCombineMode
+  ): Promise<void> {
+    this.selectionBusy = true;
+    this.emitUiChange();
+    try {
+      const bmp = this.getSelectionSourceBitmap(this.wandSampleAllLayers);
+      const { mask, durationMs, viaWorker } = await this.workerClient.runMagicWand(
+        bmp,
+        docX,
+        docY,
+        {
+          tolerance: this.wandTolerance,
+          contiguous: this.wandContiguous,
+          antiAlias: this.wandAntiAlias,
+        },
+        'magic-wand'
+      );
+      this.applyNewSelection(mask, combineOverride);
+      this.statusMessage = `Magic Wand picked matching colors (${durationMs}ms${viaWorker ? ' in Worker' : ''})!`;
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Magic Wand couldn't run: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.selectionBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  public async runQuickSelectStroke(
+    points: Array<{ x: number; y: number }>,
+    modeOverride?: 'add' | 'subtract',
+    combineOverride?: SelectionCombineMode
+  ): Promise<void> {
+    if (points.length === 0) return;
+    this.selectionBusy = true;
+    this.emitUiChange();
+    try {
+      const bmp = this.getSelectionSourceBitmap(this.quickSampleAllLayers);
+      const brushMode = modeOverride ?? this.quickBrushMode;
+      const effectiveCombine = combineOverride ?? this.selCombine;
+
+      // When replacing or intersecting, grow a fresh stroke mask and combine cleanly
+      if (effectiveCombine === 'intersect' || (effectiveCombine === 'replace' && !this.selection)) {
+        const { mask, durationMs } = await this.workerClient.runQuickSelect(
+          bmp,
+          null,
+          points,
+          {
+            brushRadius: this.quickBrushSize / 2,
+            sensitivity: this.quickBrushSensitivity,
+            mode: 'add',
+          },
+          'quick-select'
+        );
+        this.applyNewSelection(mask, effectiveCombine);
+        this.statusMessage = `Quick Select Brush updated cutout (${durationMs}ms)!`;
+      } else {
+        const growMode: 'add' | 'subtract' =
+          effectiveCombine === 'subtract' ? 'subtract' : brushMode;
+        const { mask, durationMs } = await this.workerClient.runQuickSelect(
+          bmp,
+          this.selection,
+          points,
+          {
+            brushRadius: this.quickBrushSize / 2,
+            sensitivity: this.quickBrushSensitivity,
+            mode: growMode,
+          },
+          'quick-select'
+        );
+        const finalMask = this.selFeather > 0 ? featherSelectionFast(mask, this.selFeather) : mask;
+        this.setSelectionInternal(finalMask);
+        this.statusMessage =
+          growMode === 'subtract'
+            ? `Quick Select erased matching edge (${durationMs}ms)!`
+            : `Quick Select grew your cutout (${durationMs}ms)!`;
+      }
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Quick Select failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.selectionBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  // --- Worker-Backed Modify Selection (Expand, Contract, Border, Smooth, Feather, Grow, Similar) ---
+
+  public async modifySelection(
+    op: Exclude<ModifySelectionOp, 'transform'>,
+    params: { radius?: number; tolerance?: number } = {}
+  ): Promise<void> {
+    if (!this.selection) {
+      this.statusMessage = 'Make a cutout selection first to modify it!';
+      this.emitUiChange();
+      return;
+    }
+    this.selectionBusy = true;
+    this.emitUiChange();
+    try {
+      const needsSrc = op === 'grow' || op === 'similar';
+      const src = needsSrc ? this.getSelectionSourceBitmap(this.wandSampleAllLayers) : null;
+      const { mask, durationMs } = await this.workerClient.runModifySelection(
+        this.selection,
+        op,
+        { src, radius: params.radius, tolerance: params.tolerance },
+        'modify-selection'
+      );
+      this.setSelectionInternal(mask);
+      const labels: Record<typeof op, string> = {
+        expand: `Expanded cutout by ${params.radius ?? 6}px`,
+        contract: `Shrank cutout by ${params.radius ?? 6}px`,
+        border: `Created ${params.radius ?? 8}px cutout border ring`,
+        smooth: `Smoothed cutout edges (${params.radius ?? 4}px)`,
+        feather: `Softened (feathered) cutout by ${params.radius ?? 8}px`,
+        grow: 'Grew cutout into touching matching colors',
+        similar: 'Selected all similar colors across the canvas',
+      };
+      this.statusMessage = `${labels[op]} (${durationMs}ms)!`;
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Couldn't modify selection: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.selectionBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  // --- Transform Selection (Move / Scale / Rotate just the Selection Outline) ---
+
+  public startSelectionTransform(): void {
+    if (!this.selection) {
+      this.statusMessage = 'Make a cutout first before transforming it!';
+      this.emitUiChange();
+      return;
+    }
+    this.selectionTransformBaseMask = {
+      width: this.selection.width,
+      height: this.selection.height,
+      data: new Uint8Array(this.selection.data),
+    };
+    this.selectionTransform = {
+      active: true,
+      offsetX: 0,
+      offsetY: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotationDeg: 0,
+    };
+    this.statusMessage = 'Transform Cutout active! Adjust Move, Size, or Spin, then click Apply.';
+    this.emitUiChange();
+  }
+
+  public updateSelectionTransform(patch: Partial<SelectionTransformDraft>): void {
+    if (!this.selectionTransform || !this.selectionTransformBaseMask) return;
+    const next: SelectionTransformDraft = {
+      ...this.selectionTransform,
+      ...patch,
+      active: true,
+    };
+    this.selectionTransform = next;
+    const transformed = transformSelectionMask(this.selectionTransformBaseMask, next);
+    this.setSelectionInternal(transformed);
+    this.emitUiChange();
+  }
+
+  public async applySelectionTransform(): Promise<void> {
+    if (!this.selectionTransform || !this.selectionTransformBaseMask) return;
+    const draft = this.selectionTransform;
+    const base = this.selectionTransformBaseMask;
+    this.selectionTransform = null;
+    this.selectionTransformBaseMask = null;
+    try {
+      const { mask } = await this.workerClient.runModifySelection(base, 'transform', {
+        transform: draft,
+      });
+      this.setSelectionInternal(mask);
+      this.statusMessage = 'Applied Transform to your cutout!';
+    } catch {
+      const transformed = transformSelectionMask(base, draft);
+      this.setSelectionInternal(transformed);
+    }
+    this.emitUiChange();
+  }
+
+  public cancelSelectionTransform(): void {
+    if (!this.selectionTransform) return;
+    if (this.selectionTransformBaseMask) {
+      this.setSelectionInternal(this.selectionTransformBaseMask);
+    }
+    this.selectionTransform = null;
+    this.selectionTransformBaseMask = null;
+    this.statusMessage = 'Cancelled Cutout Transform.';
+    this.emitUiChange();
+  }
+
+  // --- Saved Selection Channels ---
+
+  public saveSelectionChannel(customName?: string): SavedSelectionChannel | null {
+    if (!this.selection) {
+      this.statusMessage = 'Make a cutout selection first to save it as a channel!';
+      this.emitUiChange();
+      return null;
+    }
+    const name = (customName ?? '').trim() || `Cutout Channel ${this.savedChannels.length + 1}`;
+    const channel: SavedSelectionChannel = {
+      id: makeStudioId('ch'),
+      name,
+      width: this.selection.width,
+      height: this.selection.height,
+      data: new Uint8Array(this.selection.data),
+      createdAt: Date.now(),
+    };
+    this.savedChannels = [...this.savedChannels, channel];
+    this.statusMessage = `Saved "${name}" to your Cutout Channels!`;
+    this.emitUiChange();
+    return channel;
+  }
+
+  public loadSelectionChannel(
+    channelId: string,
+    combineOverride?: SelectionCombineMode
+  ): void {
+    const ch = this.savedChannels.find((c) => c.id === channelId);
+    if (!ch) return;
+    if (ch.width !== this.doc.width || ch.height !== this.doc.height) {
+      this.statusMessage = `Saved channel "${ch.name}" has a different canvas size (${ch.width}×${ch.height}).`;
+      this.emitUiChange();
+      return;
+    }
+    const loaded: SelectionMask = {
+      width: ch.width,
+      height: ch.height,
+      data: new Uint8Array(ch.data),
+    };
+    const combined = combineSelections(this.selection, loaded, combineOverride ?? this.selCombine);
+    this.setSelectionInternal(combined);
+    this.statusMessage = `Loaded saved cutout channel "${ch.name}"!`;
+    this.emitUiChange();
+  }
+
+  public applyChannelToLayerMask(channelId: string): void {
+    const ch = this.savedChannels.find((c) => c.id === channelId);
+    if (!ch) return;
+    this.setSelectionInternal({ width: ch.width, height: ch.height, data: new Uint8Array(ch.data) });
+    this.applySelectionToLayerMask();
+  }
+
+  public deleteSelectionChannel(channelId: string): void {
+    this.savedChannels = this.savedChannels.filter((c) => c.id !== channelId);
+    this.statusMessage = 'Deleted saved cutout channel.';
+    this.emitUiChange();
+  }
+
+  // --- Refine Edge / Select & Mask Output ---
+
+  public applyRefineEdgeOutput(
+    refinedMask: SelectionMask,
+    outputMode: 'selection' | 'layer-mask' | 'new-masked-layer',
+    decontaminatedRgba?: Uint8ClampedArray
+  ): void {
+    this.refineEdgeModalOpen = false;
+
+    if (outputMode === 'selection') {
+      this.setSelectionInternal(refinedMask);
+      this.statusMessage = 'Updated your cutout with refined hair & edges!';
+      this.emitUiChange();
+      return;
+    }
+
+    if (outputMode === 'layer-mask') {
+      this.setSelectionInternal(refinedMask);
+      this.applySelectionToLayerMask();
+      this.statusMessage = 'Applied refined hair & edge mask directly to your active layer!';
+      this.emitUiChange();
+      return;
+    }
+
+    // 'new-masked-layer': preserve original layer untouched and create a new crisp masked layer
+    const active = this.getActiveLayer();
+    const w = this.doc.width;
+    const h = this.doc.height;
+
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = w;
+    srcCanvas.height = h;
+    const sctx = srcCanvas.getContext('2d')!;
+    if (decontaminatedRgba && decontaminatedRgba.length === w * h * 4) {
+      sctx.putImageData(new ImageData(new Uint8ClampedArray(decontaminatedRgba), w, h), 0, 0);
+    } else {
+      const rendered =
+        active && active.kind !== 'adjustment'
+          ? this.compositor.renderSingleLayerFullRes(active.id, this.doc, this.tileStore, this.assetStore)
+          : this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+      sctx.drawImage(rendered, 0, 0, w, h);
+    }
+
+    const maskTileId = makeStudioId('mask');
+    const maskRgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const v = refinedMask.data[i];
+      const o = i * 4;
+      maskRgba[o] = v;
+      maskRgba[o + 1] = v;
+      maskRgba[o + 2] = v;
+      maskRgba[o + 3] = 255;
+    }
+    this.tileStore.importBitmap(maskTileId, w, h, maskRgba, true);
+
+    const newLayer = this.buildImageLayerNode(
+      srcCanvas,
+      `${active?.name ?? 'Photo'} (Refined Cutout)`,
+      w,
+      h
+    );
+    newLayer.transform.scaleX = 1;
+    newLayer.transform.scaleY = 1;
+    newLayer.mask = {
+      enabled: true,
+      linked: true,
+      inverted: false,
+      density: 100,
+      featherPx: 0,
+      vectorPreset: 'none',
+      tileLayerId: maskTileId,
+    };
+
+    this.commitDoc('Created Refined Cutout Layer', (draft) => {
+      draft.layersById[newLayer.id] = newLayer;
+      draft.rootOrder.push(newLayer.id);
+    });
+    this.activeLayerId = newLayer.id;
+    this.setSelectionInternal(null);
+    this.statusMessage = decontaminatedRgba
+      ? 'Created a new halo-free masked layer — your original stays untouched!'
+      : 'Created a new refined masked layer — your original stays untouched!';
     this.emitUiChange();
   }
 
   public selectAll(): void {
-    this.selection = createFullSelection(this.doc.width, this.doc.height);
+    this.setSelectionInternal(createFullSelection(this.doc.width, this.doc.height));
     this.statusMessage = 'Selected the whole canvas.';
     this.emitUiChange();
   }
 
   public clearSelection(): void {
-    this.selection = null;
+    this.setSelectionInternal(null);
     this.polyPoints = [];
+    this.resetMagneticState();
+    this.selectionTransform = null;
+    this.selectionTransformBaseMask = null;
     this.statusMessage = 'Cleared cutout selection.';
     this.emitUiChange();
   }
 
   public invertSelection(): void {
     if (!this.selection) return;
-    this.selection = invertSelection(this.selection);
+    this.setSelectionInternal(invertSelection(this.selection));
     this.statusMessage = 'Flipped your cutout selection!';
     this.emitUiChange();
   }
@@ -2159,6 +2868,7 @@ export class StudioEngine {
     const restored = this.history.undo(this.tileStore);
     if (!restored) return;
     this.doc = restored;
+    this.magneticEdgeMap = null;
     for (const id of Object.keys(this.doc.layersById)) this.compositor.invalidateLayer(id);
     this.requestRender(false);
     this.statusMessage = 'Undid last step.';
@@ -2169,6 +2879,7 @@ export class StudioEngine {
     const restored = this.history.redo(this.tileStore);
     if (!restored) return;
     this.doc = restored;
+    this.magneticEdgeMap = null;
     for (const id of Object.keys(this.doc.layersById)) this.compositor.invalidateLayer(id);
     this.requestRender(false);
     this.statusMessage = 'Redid step.';
@@ -2179,6 +2890,7 @@ export class StudioEngine {
     const restored = this.history.jumpTo(index, this.tileStore);
     if (!restored) return;
     this.doc = restored;
+    this.magneticEdgeMap = null;
     for (const id of Object.keys(this.doc.layersById)) this.compositor.invalidateLayer(id);
     this.requestRender(false);
     const entry = this.history.getEntries()[index];
@@ -2572,6 +3284,45 @@ export class StudioEngine {
       case 'selection.invert':
         this.invertSelection();
         return;
+      case 'tool.sel-magnetic':
+        this.selectTool('sel-magnetic');
+        return;
+      case 'tool.sel-quick':
+        this.selectTool('sel-quick');
+        return;
+      case 'selection.color-range':
+        this.setColorRangeModalOpen(true);
+        return;
+      case 'selection.refine-edge':
+        this.setRefineEdgeModalOpen(true);
+        return;
+      case 'selection.modify.expand':
+        void this.modifySelection('expand', { radius: 6 });
+        return;
+      case 'selection.modify.contract':
+        void this.modifySelection('contract', { radius: 6 });
+        return;
+      case 'selection.modify.border':
+        void this.modifySelection('border', { radius: 8 });
+        return;
+      case 'selection.modify.smooth':
+        void this.modifySelection('smooth', { radius: 4 });
+        return;
+      case 'selection.modify.feather':
+        void this.modifySelection('feather', { radius: 8 });
+        return;
+      case 'selection.grow':
+        void this.modifySelection('grow', { tolerance: this.wandTolerance });
+        return;
+      case 'selection.similar':
+        void this.modifySelection('similar', { tolerance: this.wandTolerance });
+        return;
+      case 'selection.transform':
+        this.startSelectionTransform();
+        return;
+      case 'selection.save-channel':
+        this.saveSelectionChannel();
+        return;
       case 'mask.from-selection':
         this.applySelectionToLayerMask();
         return;
@@ -2643,6 +3394,7 @@ export class StudioEngine {
       this.rafId = null;
     }
     this.recoverySaver.cancel();
+    this.workerClient.dispose();
     this.compositor.dispose();
     this.listeners.clear();
     this.overlayListeners.clear();

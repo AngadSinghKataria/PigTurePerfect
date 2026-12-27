@@ -1,10 +1,12 @@
 import React from 'react';
 import {
+  Brush,
   Circle,
   Crop,
   Grid,
   Hand,
   Lasso,
+  Magnet,
   Move,
   Paintbrush,
   PenTool,
@@ -39,6 +41,10 @@ function renderToolIcon(icon: ToolDefinition['icon']): React.ReactNode {
       return <Circle className="h-4 w-4 shrink-0" />;
     case 'sel-lasso':
       return <Lasso className="h-4 w-4 shrink-0" />;
+    case 'sel-magnetic':
+      return <Magnet className="h-4 w-4 shrink-0" />;
+    case 'sel-quick':
+      return <Brush className="h-4 w-4 shrink-0" />;
     case 'sel-poly':
     case 'sel-pen':
       return <PenTool className="h-4 w-4 shrink-0" />;
@@ -168,6 +174,26 @@ export const LeftToolDock: React.FC<LeftToolDockProps> = ({ engine, snap }) => {
             className="comic-btn comic-btn-pink w-full py-1 text-[10px]"
           >
             Turn Shape Into Mask
+          </button>
+        </div>
+      )}
+
+      {/* Quick Magnetic Lasso Action when dropping anchors */}
+      {snap.magneticAnchors.length >= 3 && (
+        <div className="space-y-1 rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] p-2">
+          <button
+            type="button"
+            onClick={() => engine.closeMagneticLasso(false)}
+            className="comic-btn comic-btn-yellow w-full py-1 text-[10px]"
+          >
+            Finish Magnet Cutout
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.closeMagneticLasso(true)}
+            className="comic-btn comic-btn-pink w-full py-1 text-[10px]"
+          >
+            Magnet Cutout → Mask
           </button>
         </div>
       )}

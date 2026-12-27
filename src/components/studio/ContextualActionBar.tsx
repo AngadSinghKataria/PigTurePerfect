@@ -2,7 +2,10 @@ import React from 'react';
 import {
   Check,
   FlipHorizontal2,
+  Magnet,
+  Move,
   Paintbrush,
+  RotateCcw,
   Scissors,
   Sparkles,
   SplitSquareHorizontal,
@@ -75,7 +78,126 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine
     );
   }
 
-  // 2. Active Selection contextual controls
+  // 1b. Active Transform Selection contextual bar
+  if (snap.selectionTransform?.active) {
+    const tr = snap.selectionTransform;
+    return (
+      <div
+        data-studio-contextual-bar
+        className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#3B1F16] bg-[#E0F2FE] px-3 py-2 text-xs shadow-[2px_2px_0_#3B1F16]"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-display font-extrabold text-[#3B1F16]">
+            <Move className="h-3.5 w-3.5 text-[#FF5470]" /> Transform Cutout
+          </span>
+          <label className="flex items-center gap-1 text-[10px] font-bold">
+            <span>X: {Math.round(tr.offsetX)}</span>
+            <input
+              type="range"
+              min={-Math.round(snap.doc.width / 2)}
+              max={Math.round(snap.doc.width / 2)}
+              value={tr.offsetX}
+              onChange={(e) => engine.updateSelectionTransform({ offsetX: Number(e.target.value) })}
+              className="pig-slider w-16"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-[10px] font-bold">
+            <span>Y: {Math.round(tr.offsetY)}</span>
+            <input
+              type="range"
+              min={-Math.round(snap.doc.height / 2)}
+              max={Math.round(snap.doc.height / 2)}
+              value={tr.offsetY}
+              onChange={(e) => engine.updateSelectionTransform({ offsetY: Number(e.target.value) })}
+              className="pig-slider w-16"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-[10px] font-bold">
+            <span>Size: {Math.round(tr.scaleX * 100)}%</span>
+            <input
+              type="range"
+              min={0.2}
+              max={2.5}
+              step={0.05}
+              value={tr.scaleX}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                engine.updateSelectionTransform({ scaleX: v, scaleY: v });
+              }}
+              className="pig-slider w-16"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-[10px] font-bold">
+            <span>Spin: {Math.round(tr.rotationDeg)}°</span>
+            <input
+              type="range"
+              min={-180}
+              max={180}
+              value={tr.rotationDeg}
+              onChange={(e) => engine.updateSelectionTransform({ rotationDeg: Number(e.target.value) })}
+              className="pig-slider w-16"
+            />
+          </label>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void engine.applySelectionTransform()}
+            className="comic-btn comic-btn-green px-2.5 py-1 text-[11px]"
+          >
+            <Check className="h-3.5 w-3.5" /> Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.cancelSelectionTransform()}
+            className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
+          >
+            <X className="h-3.5 w-3.5" /> Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 1c. Active Magnetic Lasso tracing controls
+  if (snap.activeTool === 'sel-magnetic' && snap.magneticAnchors.length > 0) {
+    return (
+      <div
+        data-studio-contextual-bar
+        className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF8D6] px-3 py-2 text-xs shadow-[2px_2px_0_#3B1F16]"
+      >
+        <span className="flex items-center gap-1.5 font-display font-extrabold text-[#3B1F16]">
+          <Magnet className="h-3.5 w-3.5 text-[#FF5470]" /> Magnet Lasso ({snap.magneticAnchors.length} pins)
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => engine.undoMagneticAnchor()}
+            className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
+          >
+            <RotateCcw className="h-3 w-3" /> Undo Pin (⌫)
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.closeMagneticLasso(false)}
+            disabled={snap.magneticAnchors.length < 3}
+            className="comic-btn comic-btn-green px-2.5 py-1 text-[11px] disabled:opacity-50"
+          >
+            <Check className="h-3 w-3" /> Finish Cutout (Enter)
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.cancelMagneticLasso()}
+            className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
+          >
+            <X className="h-3 w-3" /> Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Active Selection contextual controls (Phase 4 Pro Pills)
   if (snap.hasSelection) {
     return (
       <div
@@ -95,17 +217,25 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine
           </button>
           <button
             type="button"
+            onClick={() => engine.setRefineEdgeModalOpen(true)}
+            data-contextual-refine-edge
+            className="comic-btn comic-btn-yellow px-2.5 py-1 text-[11px]"
+          >
+            <Sparkles className="h-3 w-3" /> Refine Hair &amp; Edges
+          </button>
+          <button
+            type="button"
             onClick={() => engine.invertSelection()}
             className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
           >
-            <FlipHorizontal2 className="h-3 w-3" /> Flip Cutout
+            <FlipHorizontal2 className="h-3 w-3" /> Invert Cutout
           </button>
           <button
             type="button"
             onClick={() => engine.clearSelection()}
             className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
           >
-            <X className="h-3 w-3" /> Clear
+            <X className="h-3 w-3" /> Deselect
           </button>
         </div>
       </div>

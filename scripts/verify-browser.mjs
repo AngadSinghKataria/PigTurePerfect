@@ -321,6 +321,94 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase2-layers-fx.png'), fullPage: false });
   saveShotCopy('studio-phase2-layers-fx.png');
 
+  // PigTure Studio Pro — Phase 4 E2E (Transferable Worker, Selection Suite, Polyline Ants, Color Range & Refine Edge)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // Select Quick Select Brush & verify SelectionOptionsBar + Intersect combine mode
+  await page.locator('[data-tool-id="sel-quick"]').click();
+  await page.locator('[data-selection-options-bar]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-combine-mode="intersect"]').waitFor({ state: 'visible', timeout: 3000 });
+
+  // Scroll Studio workspace cleanly into viewport before pointer painting
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 82;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(250);
+
+  // Paint a Quick Select stroke across the Barn Portrait piggy in the center of the viewport (runs in Web Worker!)
+  const stageCanvas = page.locator('[data-studio-viewport] canvas').first();
+  const stageBox = await stageCanvas.boundingBox();
+  if (!stageBox || stageBox.width < 120) {
+    errors.push('Phase 4 Studio viewport canvas failed to render');
+  } else {
+    await page.mouse.move(stageBox.x + stageBox.width * 0.45, stageBox.y + stageBox.height * 0.52);
+    await page.mouse.down();
+    await page.mouse.move(stageBox.x + stageBox.width * 0.55, stageBox.y + stageBox.height * 0.55, { steps: 6 });
+    await page.mouse.up();
+  }
+
+  // Wait for active selection contextual bar pills ("Cutout -> Mask", "Refine Hair & Edges", "Invert Cutout", "Deselect")
+  await page.locator('[data-contextual-refine-edge]').waitFor({ state: 'visible', timeout: 8000 });
+  const ctxBarText = (await page.locator('[data-studio-contextual-bar]').textContent()) || '';
+  for (const requiredPill of ['Cutout → Mask', 'Refine Hair & Edges', 'Invert Cutout', 'Deselect']) {
+    if (!ctxBarText.includes(requiredPill)) {
+      errors.push(`Phase 4 Contextual Bar missing pill "${requiredPill}", got: "${ctxBarText}"`);
+    }
+  }
+
+  // Switch to Cutout tab, run Worker Modify Selection (Expand), and save a named Selection Channel
+  await page.locator('[data-inspector-tab="cutout"]').click();
+  await page.locator('[data-modify-sel="expand"]').click();
+  await page.waitForTimeout(350);
+  await page.locator('[data-save-selection-channel]').click();
+  const savedChannelCount = await page.locator('[data-saved-channel-id]').count();
+  if (savedChannelCount !== 1) {
+    errors.push(`Phase 4 expected 1 saved selection channel, found ${savedChannelCount}`);
+  }
+
+  // Test Color Range modal opens cleanly and runs Worker preview
+  await page.locator('[data-open-color-range]').click();
+  await page.locator('[data-color-range-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // Scroll workspace cleanly and verify zero overflow with active selection + Cutout tab
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 82;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(250);
+  const selDesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (selDesktopOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 4 Selection Suite active');
+  }
+
+  // Open Refine Hair & Edges (Select & Mask) modal powered by matting.ts in Web Worker & capture verified screenshot
+  await page.locator('[data-contextual-refine-edge]').click();
+  await page.locator('[data-refine-edge-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(500);
+  await page.locator('[data-refine-preview-mode="overlay"]').click();
+  await page.waitForTimeout(250);
+  const refineOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (refineOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Refine Edge modal open');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase4-selection.png'), fullPage: false });
+  saveShotCopy('studio-phase4-selection.png');
+
+  // Apply refined cutout as Layer Mask and verify modal closes cleanly
+  await page.locator('[data-refine-edge-apply]').click();
+  await page.locator('[data-refine-edge-modal]').waitFor({ state: 'hidden', timeout: 8000 });
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
@@ -960,6 +1048,18 @@ try {
       errors.push(`Studio (${vpLabel}) Pro+Split mode horizontal overflow: ${proCheck.scrollW} > ${proCheck.innerW}`);
     }
 
+    // Phase 4: Verify SelectionOptionsBar + upgraded Cutout tab have zero overflow on tablet/mobile
+    await vpPage.locator('[data-tool-id="sel-quick"]').click();
+    await vpPage.locator('[data-inspector-tab="cutout"]').click();
+    await vpPage.waitForTimeout(200);
+    const selVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (selVpCheck.scrollW > selVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 4 Selection+Cutout horizontal overflow: ${selVpCheck.scrollW} > ${selVpCheck.innerW}`);
+    }
+
     if (vp.width === 390) {
       await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
         const y = el.getBoundingClientRect().top + window.scrollY - 78;
@@ -975,6 +1075,9 @@ try {
 
   await context.close();
 } finally {
+  if (errors.length > 0) {
+    console.error('COLLECTED ERRORS SO FAR:\n' + errors.join('\n'));
+  }
   await browser.close();
   server.close();
 }
