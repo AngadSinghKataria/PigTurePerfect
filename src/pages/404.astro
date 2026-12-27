@@ -3,6 +3,7 @@ import BaseHead from '@/components/layout/BaseHead.astro';
 import SiteHeader from '@/components/layout/SiteHeader.astro';
 import SiteFooter from '@/components/layout/SiteFooter.astro';
 import { PigMascot } from '@/components/pigs/PigMascot';
+import { TOOLS } from '@/data/tools';
 import { withBase } from '@/lib/paths';
 ---
 
@@ -11,7 +12,7 @@ import { withBase } from '@/lib/paths';
   <head>
     <BaseHead
       title="404 — Oink! Page Not Found | PigTure Perfect"
-      description="This page wandered out of the barn! Head back to PigTure Perfect’s 16 free, private photo editing tools."
+      description={`This page wandered out of the barn! Head back to PigTure Perfect’s ${TOOLS.length} free, private photo editing tools.`}
       canonicalPath="404.html"
     />
   </head>

@@ -71,6 +71,8 @@ const ROUTES = [
   '/text-fonts/',
   '/slice-export/',
   '/video-gif-workflow/',
+  '/svg-optimizer/',
+  '/responsive-srcset-blurhash/',
 ];
 
 const browser = await chromium.launch({
@@ -225,7 +227,55 @@ try {
     }
   }
 
-  // 4. Mobile Viewport Check (390x844) across all 17 routes + footer credit check
+  // 4. New Tools (PR 3) — Visual SVG Optimizer & Responsive srcset + BlurHash E2E + Screenshots
+  await page.goto(`${ORIGIN}${BASE}/svg-optimizer/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Messy Sample SVG/i }).click();
+  await page.locator('[data-svg-savings-pill]').waitFor({ state: 'visible', timeout: 8000 });
+  const savingsText = await page.locator('[data-svg-savings-pill]').textContent();
+  if (!savingsText || !savingsText.includes('Shrunk')) {
+    errors.push(`SVG Optimizer expected savings pill with "Shrunk", got: ${savingsText}`);
+  }
+  await page.getByRole('button', { name: /Wireframe Paths/i }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /React JSX/i }).click();
+  await page.waitForTimeout(200);
+  const jsxCode = await page.locator('pre').first().textContent();
+  if (!jsxCode || !jsxCode.includes('strokeWidth') || !jsxCode.includes('export function')) {
+    errors.push('SVG Optimizer React JSX tab did not produce valid camelCase JSX');
+  }
+  // Scroll smoothly to workspace for clean screenshot showing preview, savings pill & controls
+  await page.getByRole('button', { name: /Wireframe Paths/i }).click();
+  await page.locator('[data-svg-optimizer-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-svg-optimizer.png'), fullPage: false });
+  saveShotCopy('tool-svg-optimizer.png');
+
+  await page.goto(`${ORIGIN}${BASE}/responsive-srcset-blurhash/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Sample Photo/i }).click();
+  await page.locator('[data-blurhash-value]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-srcset-workspace] tbody tr').length >= 6,
+    { timeout: 15000 }
+  );
+  const blurHashText = (await page.locator('[data-blurhash-value]').textContent())?.trim() || '';
+  if (blurHashText.length < 20) {
+    errors.push(`Responsive srcset expected valid BlurHash string, got: "${blurHashText}"`);
+  }
+  await page.getByRole('button', { name: /Simulate Slow-Network Blur-Up/i }).click();
+  await page.waitForSelector('text=Step 1: Instant Dominant Color', { timeout: 3000 });
+  await page.waitForTimeout(2300);
+  await page.locator('[data-srcset-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-responsive-srcset.png'), fullPage: false });
+  saveShotCopy('tool-responsive-srcset.png');
+
+  // 5. Mobile Viewport Check (390x844) across all routes + footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
   mPage.on('pageerror', (err) => errors.push(`Mobile PageError on ${mPage.url()}: ${err.message}`));
@@ -374,6 +424,56 @@ try {
     });
     if (menuCheck.scrollOverflow || !menuCheck.menuFound || menuCheck.menuOutOfBounds) {
       errors.push(`Mobile (${vpLabel}) Tools Menu overflow on /slice-export/: ${JSON.stringify(menuCheck)}`);
+    }
+
+    await vpCtx.close();
+  }
+
+  // 6. Mobile interactive zero-overflow checks for /svg-optimizer/ and /responsive-srcset-blurhash/ (390x844 & 360x800)
+  for (const vp of [
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+  ]) {
+    const vpLabel = `${vp.width}x${vp.height}`;
+    const vpCtx = await browser.newContext({ viewport: vp });
+    const vpPage = await vpCtx.newPage();
+    vpPage.on('pageerror', (err) => errors.push(`Mobile (${vpLabel}) PageError on ${vpPage.url()}: ${err.message}`));
+
+    // SVG Optimizer interactive mobile check
+    await vpPage.goto(`${ORIGIN}${BASE}/svg-optimizer/`, { waitUntil: 'networkidle' });
+    await vpPage.getByRole('button', { name: /Try Messy Sample SVG/i }).click();
+    await vpPage.locator('[data-svg-savings-pill]').waitFor({ state: 'visible', timeout: 8000 });
+    await vpPage.getByRole('button', { name: /Wireframe Paths/i }).click();
+    await vpPage.getByRole('button', { name: /React JSX/i }).click();
+    await vpPage.waitForTimeout(200);
+    const svgMobileOverflow = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (svgMobileOverflow.scrollW > svgMobileOverflow.innerW) {
+      errors.push(
+        `Mobile (${vpLabel}) horizontal overflow on /svg-optimizer/ interactive: ${svgMobileOverflow.scrollW} > ${svgMobileOverflow.innerW}`
+      );
+    }
+
+    // Responsive srcset & BlurHash interactive mobile check
+    await vpPage.goto(`${ORIGIN}${BASE}/responsive-srcset-blurhash/`, { waitUntil: 'networkidle' });
+    await vpPage.getByRole('button', { name: /Try Sample Photo/i }).click();
+    await vpPage.locator('[data-blurhash-value]').waitFor({ state: 'visible', timeout: 10000 });
+    await vpPage.waitForFunction(
+      () => document.querySelectorAll('[data-srcset-workspace] tbody tr').length >= 6,
+      { timeout: 15000 }
+    );
+    await vpPage.getByRole('button', { name: /CSS Blur-Up/i }).click();
+    await vpPage.waitForTimeout(200);
+    const srcsetMobileOverflow = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (srcsetMobileOverflow.scrollW > srcsetMobileOverflow.innerW) {
+      errors.push(
+        `Mobile (${vpLabel}) horizontal overflow on /responsive-srcset-blurhash/ interactive: ${srcsetMobileOverflow.scrollW} > ${srcsetMobileOverflow.innerW}`
+      );
     }
 
     await vpCtx.close();

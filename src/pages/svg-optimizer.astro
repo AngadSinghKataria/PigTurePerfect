@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { SvgOptimizerTool } from '@/components/tools/SvgOptimizerTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('svg-optimizer');
+---
+
+<ToolPageLayout tool={tool}>
+  <SvgOptimizerTool client:load />
+</ToolPageLayout>

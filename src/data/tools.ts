@@ -15,7 +15,9 @@ export type PigVariant =
   | 'brushes'
   | 'text-fonts'
   | 'slice-export'
-  | 'video-gif';
+  | 'video-gif'
+  | 'svg-optimizer'
+  | 'srcset-blurhash';
 
 export type ToolCategory =
   | 'Flagship'
@@ -917,6 +919,128 @@ export const TOOLS: ToolMeta[] = [
     ],
     relatedSlugs: ['slice-export', 'brushes-vectors', 'studio', 'convert'],
     samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'svg-optimizer',
+    name: 'Clean & Shrink SVG Files (Visual SVG Optimizer)',
+    shortName: 'Clean & Shrink SVGs',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'SVG Cleaner + JSX',
+    accentColor: '#A78BFA',
+    pigVariant: 'svg-optimizer',
+    title: 'Free Online SVG Optimizer & Cleaner — Shrink SVGs, Inspect Paths & Convert to React JSX',
+    description:
+      'Clean up messy Figma, Illustrator, and Inkscape SVG icons free right in your browser! Shrink file sizes, inspect vector paths in wireframe mode, block unsafe scripts, and copy clean SVG, React JSX, or CSS data URIs with zero uploads.',
+    tagline:
+      'Tidy up bloated SVG icons & logos, see your live byte savings, peek at vector paths in wireframe mode, and copy clean SVG, React JSX, or CSS.',
+    comicTip:
+      'Oink! Flip on "Wireframe Paths" to x-ray every hidden curve inside your SVG — and I’ll scrub unsafe scripts automatically!',
+    quickAnswer:
+      'PigTure Perfect Clean & Shrink SVGs is a free, 100% private visual SVG optimizer (powered locally by SVGO in your browser) with zero server uploads. Drop or paste any SVG from Figma, Illustrator, or Inkscape to strip editor metadata, comments, unused gradients, and hidden layers, dial decimal precision from 0 to 4 while keeping responsive viewBox scaling intact, automatically remove unsafe <script>, on* event handlers, and javascript: links, inspect paths in Wireframe mode, and export clean .svg files, batch ZIPs, React JSX components, or CSS data URIs.',
+    howToSteps: [
+      {
+        name: 'Drop an SVG, paste code, or try the messy sample',
+        text: 'Upload one or more .svg files, paste raw <svg> code, or tap Try Messy Sample SVG to watch a bloated vector shrink right away.',
+      },
+      {
+        name: 'Compare visually & inspect paths',
+        text: 'Switch between Cleaned (After) and Original (Before), test on Checker, Light, or Dark backdrops, and toggle Wireframe Paths to check vector curves.',
+      },
+      {
+        name: 'Tune cleanup switches & precision',
+        text: 'Pick how many decimal digits to keep (2 is great for sharp icons) and toggle metadata removal, unused defs, group merging, color shortening, or viewBox.',
+      },
+      {
+        name: 'Copy SVG / React JSX / CSS or download',
+        text: 'Grab clean SVG, ready-to-paste React JSX (strokeWidth, className), or a compact CSS data URI — or download your .min.svg or batch ZIP.',
+      },
+    ],
+    specs: [
+      { label: 'Local Optimizer Engine', value: 'Browser-safe SVGO (svgo/browser) multipass optimizer — 100% client-side, zero uploads' },
+      { label: 'Security Scrub (XSS Shield)', value: 'Pre-pass sanitizer strips <script> tags, inline on* event handlers & javascript: URIs with threat counter' },
+      { label: 'Visual Inspection', value: 'Before/After view, Checker/Light/Dark backdrops, Wireframe Path Inspector & exact UTF-8 + Gzip byte savings' },
+      { label: 'Developer Exports', value: 'Minified .svg, Batch ZIP, React TSX/JSX component converter & compact CSS data:image/svg+xml URI' },
+    ],
+    faqs: [
+      {
+        question: 'Will shrinking my SVG make my logo or icon look blurry?',
+        answer:
+          'Nope! SVGs are math-based vector shapes. Leaving Number Precision at 2 keeps curves razor-sharp while stripping invisible editor bloat, comments, hidden guides, and unused gradients — and you can flip between Original and Cleaned anytime to check.',
+      },
+      {
+        question: 'Why should I keep viewBox turned on?',
+        answer:
+          'Keeping viewBox lets your SVG scale smoothly to any size in websites, React apps, and responsive layouts. We leave Keep Responsive Scaling (viewBox) turned ON by default so your icons never break.',
+      },
+      {
+        question: 'Does it really clean unsafe scripts out of downloaded SVG files?',
+        answer:
+          'Yes! Downloaded SVGs can sometimes hide <script> blocks, onclick/onload handlers, or javascript: links. Our XSS Shield automatically strips them before optimization and tells you exactly how many threats were removed.',
+      },
+    ],
+    relatedSlugs: ['convert', 'compress', 'responsive-srcset-blurhash', 'slice-export'],
+    samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'responsive-srcset-blurhash',
+    name: 'Responsive Web Images & BlurHash Generator',
+    shortName: 'srcset & BlurHash',
+    category: 'Resize, Crop & Convert',
+    badge: 'srcset + BlurHash',
+    accentColor: '#38BDF8',
+    pigVariant: 'srcset-blurhash',
+    title: 'Free Responsive srcset Image & BlurHash Generator — WebP Ladder, LQIP & <picture> HTML',
+    description:
+      'Build crisp multi-width WebP & JPEG responsive image sets, spec-compliant BlurHash placeholders, tiny base64 LQIPs, dominant colors, and copy-paste <picture> HTML — 100% private in your browser.',
+    tagline:
+      'Make fast-loading website image sizes (320w to 1920w), instant BlurHash glow placeholders, and copy-paste <picture> HTML in one ZIP.',
+    comicTip:
+      'Oink! Hit "Simulate Slow-Network Blur-Up" to watch your BlurHash glow appear instantly before the sharp photo fades in!',
+    quickAnswer:
+      'PigTure Perfect Responsive Web Images & BlurHash Generator creates complete responsive image packs 100% privately in your browser with zero uploads. Drop any photo to resize sharp Lanczos-3 width ladders (like 320, 640, 960, 1280, and 1920px — automatically skipping widths larger than your source so nothing gets stretched blurry) in modern WebP plus JPEG or PNG fallback, compute a spec-compliant Wolt BlurHash string, tiny 24px base64 LQIP, and dominant Hex color, test a live slow-network blur-up preview, copy <picture>/<img srcset>/CSS snippets, and download every image plus manifest.json in one ZIP.',
+    howToSteps: [
+      {
+        name: 'Drop your photo (or try the sample)',
+        text: 'Pick any JPG, PNG, or WebP picture — or tap Try Sample Photo to see a full 4-size responsive ladder right away.',
+      },
+      {
+        name: 'Choose screen widths & formats',
+        text: 'Toggle popular widths (320w–1920w) or type your own list, pick WebP + JPEG/PNG backup, and adjust quality.',
+      },
+      {
+        name: 'Test your instant BlurHash preview',
+        text: 'Pick BlurHash detail (3×3 to 6×6) and click Simulate Slow-Network Blur-Up to preview the smooth color → blur → crisp photo load.',
+      },
+      {
+        name: 'Copy HTML/CSS & download the ZIP pack',
+        text: 'Copy ready-to-paste <picture>, <img srcset>, CSS blur-up, or manifest.json code, and grab all resized images in one ZIP.',
+      },
+    ],
+    specs: [
+      { label: 'Sharp Resizing', value: 'Pure TypeScript Lanczos-3 resampling (never upscales above original source width)' },
+      { label: 'Instant Placeholders', value: 'Spec-compliant Wolt BlurHash encoder & decoder (3×3 to 6×6), 24px Base64 LQIP & Dominant Hex/RGB' },
+      { label: 'Output Formats', value: 'Modern WebP + optional JPEG or PNG fallback with live variant weight table' },
+      { label: 'Ready-to-Paste Exports', value: '<picture> HTML, <img srcset>, CSS Blur-Up, manifest.json & 1-click JSZip bundle' },
+    ],
+    faqs: [
+      {
+        question: 'What is a BlurHash and why do websites use it?',
+        answer:
+          'A BlurHash is a tiny ~28-character text code (like "L6PZfSi_.AyE...") that describes a soft, colorful blurry version of your photo. Websites store that tiny string in HTML or JSON so visitors see a cozy matching glow instantly while the full image downloads!',
+      },
+      {
+        question: 'Why did it skip 1920px on my smaller photo?',
+        answer:
+          'Stretching a smaller picture up to 1920px only makes a bigger, fuzzier file. PigTure automatically skips breakpoints wider than your original photo so every variant stays super sharp and lightweight.',
+      },
+      {
+        question: 'What comes inside the downloaded ZIP bundle?',
+        answer:
+          'Your ZIP includes every resized WebP and JPEG/PNG variant named neatly with its width (like photo-640w.webp), plus manifest.json (with your BlurHash, dominant Hex color, and LQIP), picture-snippet.html, and blur-up.css.',
+      },
+    ],
+    relatedSlugs: ['resize', 'compress', 'svg-optimizer', 'slice-export'],
+    samplePreset: 'sunset-raw',
   },
 ];
 
