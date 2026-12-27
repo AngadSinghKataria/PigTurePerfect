@@ -107,7 +107,12 @@ export const TOOLS: ToolMeta[] = [
     specs: [
       { label: 'Privacy & Engine', value: '100% private on your device (WebGL2 GPU + Canvas2D fallback, sparse 256×256 tiled layers, zero uploads)' },
       { label: 'Canvas Sizes', value: 'Custom sizes up to 4K UHD (3840×2160+), Social (1:1, 4:5, 9:16), Print (300 DPI A4/Letter/4×6), Match Photo, plus Crop & Straighten' },
-      { label: 'Layer Types', value: 'Photos (full-resolution + mipmap proxies), Paint Layers, Folders, Color Glow-Ups, Shapes, Text, Patterns & Fills' },
+      { label: 'Layer Types', value: 'Photos (full-resolution + mipmap proxies), Paint Layers, Nested Folders (Pass Through & Normal), Clipping Masks, Color Glow-Ups, Shapes, Text, Patterns & Fills' },
+      {
+        label: 'Blend Modes & Live Effects (fx)',
+        value:
+          'All 27 Photoshop blend modes (WebGL2 GPU + Canvas2D parity), true Fill vs Opacity separation, Blend If split-feather sliders, and 9 live non-destructive Layer Styles (Drop/Inner Shadow, Outer/Inner Glow, Outside/Center/Inside Stroke, Bevel & Emboss, Color/Gradient/Pattern Overlays) with one-click presets',
+      },
       {
         label: 'Pro UX & History',
         value:

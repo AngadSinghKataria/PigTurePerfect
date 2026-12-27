@@ -135,6 +135,8 @@ export interface LayerMaskConfig {
   inverted: boolean;
   density: number;      // 0..100
   featherPx: number;    // 0..64
+  offsetX?: number;     // doc-space offset for linked/unlinked mask transform
+  offsetY?: number;
   tileLayerId?: string; // points into TileStore (grayscale in R, full alpha in A)
   vectorPreset?: VectorMaskPreset;
   vectorPath?: VectorPathData;
@@ -256,6 +258,31 @@ export interface FillLayerPayload {
 
 export type LayerKind = 'image' | 'raster' | 'group' | 'adjustment' | 'vector' | 'text' | 'fill';
 
+export type LayerColorTag =
+  | 'none'
+  | 'pink'
+  | 'coral'
+  | 'yellow'
+  | 'green'
+  | 'mint'
+  | 'sky'
+  | 'purple';
+
+export const LAYER_COLOR_TAGS: ReadonlyArray<{
+  id: LayerColorTag;
+  label: string;
+  swatch: string;
+}> = [
+  { id: 'none', label: 'No Tag', swatch: 'transparent' },
+  { id: 'pink', label: 'Bubblegum Pink', swatch: '#FFB8D9' },
+  { id: 'coral', label: 'Peach Coral', swatch: '#FDBA74' },
+  { id: 'yellow', label: 'Buttercup Yellow', swatch: '#FDE047' },
+  { id: 'green', label: 'Meadow Green', swatch: '#86EFAC' },
+  { id: 'mint', label: 'Mint Cream', swatch: '#99F6E4' },
+  { id: 'sky', label: 'Sky Blue', swatch: '#93C5FD' },
+  { id: 'purple', label: 'Lavender', swatch: '#D8B4FE' },
+];
+
 export interface StudioLayerNode {
   id: string;
   parentId: string | null;
@@ -263,7 +290,7 @@ export interface StudioLayerNode {
   kind: LayerKind;
   visible: boolean;
   locks: LayerLockFlags;
-  colorTag?: 'none' | 'pink' | 'yellow' | 'green' | 'sky' | 'purple';
+  colorTag?: LayerColorTag;
   opacity: number;     // 0..100 (affects layer + styles)
   fillOpacity: number; // 0..100 (affects layer body only)
   blendMode: BlendMode27;
@@ -531,6 +558,42 @@ export function createDefaultTransform(x: number, y: number, scale = 1): LayerTr
 
 export function createDefaultStyles(): LayerStylesConfig {
   return { enabled: false };
+}
+
+export function createDefaultBlendIf(): BlendIfConfig {
+  return {
+    channel: 'gray',
+    thisLayer: { blackMin: 0, blackMax: 0, whiteMin: 255, whiteMax: 255 },
+    underlying: { blackMin: 0, blackMax: 0, whiteMin: 255, whiteMax: 255 },
+  };
+}
+
+export function isBlendIfActive(blendIf?: BlendIfConfig): boolean {
+  if (!blendIf) return false;
+  const t = blendIf.thisLayer;
+  const u = blendIf.underlying;
+  return (
+    t.blackMin > 0 ||
+    t.blackMax > 0 ||
+    t.whiteMin < 255 ||
+    t.whiteMax < 255 ||
+    u.blackMin > 0 ||
+    u.blackMax > 0 ||
+    u.whiteMin < 255 ||
+    u.whiteMax < 255
+  );
+}
+
+export function isPositionLocked(layer: StudioLayerNode): boolean {
+  return layer.locks.all || layer.locks.position;
+}
+
+export function isPixelsLocked(layer: StudioLayerNode): boolean {
+  return layer.locks.all || layer.locks.pixels;
+}
+
+export function isTransparentLocked(layer: StudioLayerNode): boolean {
+  return layer.locks.all || layer.locks.transparent;
 }
 
 export function isLayerLocked(layer: StudioLayerNode): boolean {
