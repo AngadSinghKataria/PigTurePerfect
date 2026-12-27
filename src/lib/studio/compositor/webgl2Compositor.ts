@@ -9,6 +9,13 @@ import {
   type StudioLayerNode,
 } from '../types';
 import {
+  ADJUSTMENT_PRO_FRAG_SRC,
+  bindAdjustmentProUniforms,
+  buildAdjustmentLut1D,
+  packCubeLutToRgba2D,
+  resolveCubeLutForAdjustment,
+} from './adjustmentShaders';
+import {
   BLEND_27_FRAG_SRC,
   blendIfChannelToInt,
   blendModeToShaderInt,
@@ -20,6 +27,13 @@ import {
   evaluateLayerMaskAlpha,
   groupHasAdjustmentDescendant,
 } from './canvas2dCompositor';
+import {
+  bindSmartFilterUniforms,
+  getSmartFilterPrepassRadiusPx,
+  hasActiveSmartFilters,
+  SMART_FILTER_FRAG_SRC,
+  smartFilterNeedsBlurPrepass,
+} from './filterShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
 import { drawSeamlessTilePreview } from '../brush/brushEngine';
 import {
@@ -32,65 +46,6 @@ import {
   SHADOW_GLOW_FX_FRAG_SRC,
   STROKE_FX_FRAG_SRC,
 } from './layerStyleShaders';
-
-// GPU Adjustment shader with optional Mask + Clipping Mask support
-const ADJUSTMENT_FRAG_SRC = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform sampler2D u_tex;
-uniform sampler2D u_maskTex;
-uniform sampler2D u_clipTex;
-uniform int u_hasMask;
-uniform float u_maskDensity;
-uniform int u_maskInverted;
-uniform vec2 u_maskUvOffset;
-uniform int u_hasClip;
-uniform float u_brightness;
-uniform float u_contrast;
-uniform float u_saturation;
-uniform float u_hueRad;
-uniform float u_opacity;
-out vec4 outColor;
-
-void main() {
-  vec4 p = texture(u_tex, v_uv);
-  if (p.a <= 0.0001) {
-    outColor = p;
-    return;
-  }
-  float effOp = u_opacity;
-  if (u_hasMask == 1) {
-    vec2 mUv = v_uv - u_maskUvOffset;
-    float rawM = (mUv.x < 0.0 || mUv.x > 1.0 || mUv.y < 0.0 || mUv.y > 1.0)
-      ? 1.0
-      : texture(u_maskTex, mUv).r;
-    float m = u_maskInverted == 1 ? (1.0 - rawM) : rawM;
-    effOp *= (1.0 - u_maskDensity + u_maskDensity * m);
-  }
-  if (u_hasClip == 1) {
-    effOp *= texture(u_clipTex, v_uv).a;
-  }
-  if (effOp <= 0.0001) {
-    outColor = p;
-    return;
-  }
-
-  vec3 c = p.rgb * u_brightness;
-  c = (c - 0.5) * u_contrast + 0.5;
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, u_saturation);
-
-  float cosH = cos(u_hueRad);
-  float sinH = sin(u_hueRad);
-  mat3 hueMat = mat3(
-    0.213 + cosH * 0.787 - sinH * 0.213, 0.213 - cosH * 0.213 + sinH * 0.143, 0.213 - cosH * 0.213 - sinH * 0.787,
-    0.715 - cosH * 0.715 - sinH * 0.715, 0.715 + cosH * 0.285 + sinH * 0.140, 0.715 - cosH * 0.715 + sinH * 0.715,
-    0.072 - cosH * 0.072 + sinH * 0.928, 0.072 - cosH * 0.072 - sinH * 0.283, 0.072 + cosH * 0.928 + sinH * 0.072
-  );
-  c = hueMat * c;
-  outColor = vec4(clamp(mix(p.rgb, c, effOp), 0.0, 1.0), p.a);
-}
-`;
 
 // GPU Projective 4-corner Perspective Warp shader (60fps on 4K images)
 const WARP_FRAG_SRC = `#version 300 es
@@ -154,6 +109,7 @@ export class WebGL2Compositor implements StudioCompositor {
   private strokeFxProg: WebGLProgram | null = null;
   private shadowGlowProg: WebGLProgram | null = null;
   private innerOverlayProg: WebGLProgram | null = null;
+  private smartFilterProg: WebGLProgram | null = null;
 
   private fboWidth = 0;
   private fboHeight = 0;
@@ -167,6 +123,11 @@ export class WebGL2Compositor implements StudioCompositor {
   private fxPingA: FboPair | null = null;
   private fxPingB: FboPair | null = null;
   private fxTempFbo: FboPair | null = null;
+  private sfPingA: FboPair | null = null;
+  private sfPingB: FboPair | null = null;
+  private lut1dTex: WebGLTexture | null = null;
+  private lut3dTex: WebGLTexture | null = null;
+  private lut3dSig = '';
 
   private layerTexCache = new Map<string, CachedLayerTex>();
   private assetTexCache = new Map<string, CachedLayerTex>();
@@ -208,7 +169,8 @@ export class WebGL2Compositor implements StudioCompositor {
         this.applyMaskProg &&
         this.strokeFxProg &&
         this.shadowGlowProg &&
-        this.innerOverlayProg
+        this.innerOverlayProg &&
+        this.smartFilterProg
     );
   }
 
@@ -229,18 +191,39 @@ export class WebGL2Compositor implements StudioCompositor {
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
 
     this.blendProg = this.compileProgram(gl, QUAD_VERT_SRC, BLEND_27_FRAG_SRC);
-    this.adjProg = this.compileProgram(gl, QUAD_VERT_SRC, ADJUSTMENT_FRAG_SRC);
+    this.adjProg = this.compileProgram(gl, QUAD_VERT_SRC, ADJUSTMENT_PRO_FRAG_SRC);
     this.warpProg = this.compileProgram(gl, QUAD_VERT_SRC, WARP_FRAG_SRC);
     this.blurProg = this.compileProgram(gl, QUAD_VERT_SRC, SEPARABLE_BLUR_FRAG_SRC);
     this.applyMaskProg = this.compileProgram(gl, QUAD_VERT_SRC, APPLY_MASK_FRAG_SRC);
     this.strokeFxProg = this.compileProgram(gl, QUAD_VERT_SRC, STROKE_FX_FRAG_SRC);
     this.shadowGlowProg = this.compileProgram(gl, QUAD_VERT_SRC, SHADOW_GLOW_FX_FRAG_SRC);
     this.innerOverlayProg = this.compileProgram(gl, QUAD_VERT_SRC, INNER_OVERLAY_FX_FRAG_SRC);
+    this.smartFilterProg = this.compileProgram(gl, QUAD_VERT_SRC, SMART_FILTER_FRAG_SRC);
 
     if (!this.isAvailable()) {
       this.gl = null;
       return;
     }
+
+    // Create reusable 1D & 3D LUT textures for Phase 3 GPU adjustments
+    const lut1d = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, lut1d);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.lut1dTex = lut1d;
+
+    const lut3d = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, lut3d);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.lut3dTex = lut3d;
+    this.lut3dSig = '';
 
     const vao = gl.createVertexArray();
     const buf = gl.createBuffer();
@@ -326,6 +309,8 @@ export class WebGL2Compositor implements StudioCompositor {
     this.deleteFbo(gl, this.fxPingA);
     this.deleteFbo(gl, this.fxPingB);
     this.deleteFbo(gl, this.fxTempFbo);
+    this.deleteFbo(gl, this.sfPingA);
+    this.deleteFbo(gl, this.sfPingB);
 
     this.warpFbo = this.createFbo(gl, cw, ch);
     this.bodyFbo = this.createFbo(gl, cw, ch);
@@ -334,6 +319,8 @@ export class WebGL2Compositor implements StudioCompositor {
     this.fxPingA = this.createFbo(gl, cw, ch);
     this.fxPingB = this.createFbo(gl, cw, ch);
     this.fxTempFbo = this.createFbo(gl, cw, ch);
+    this.sfPingA = this.createFbo(gl, cw, ch);
+    this.sfPingB = this.createFbo(gl, cw, ch);
     this.fboWidth = cw;
     this.fboHeight = ch;
   }
@@ -903,6 +890,57 @@ export class WebGL2Compositor implements StudioCompositor {
     return (readIdx === 0 ? pingA : pingB).tex;
   }
 
+  /**
+   * Executes a layer's non-destructive Smart Filter stack on the GPU via ping-pong FBOs.
+   */
+  private renderSmartFiltersOnGpu(
+    gl: WebGL2RenderingContext,
+    srcTex: WebGLTexture,
+    layer: StudioLayerNode,
+    scale: number
+  ): WebGLTexture {
+    if (!hasActiveSmartFilters(layer.smartFilters) || !this.smartFilterProg || !this.sfPingA || !this.sfPingB) {
+      return srcTex;
+    }
+    const cw = this.fboWidth;
+    const ch = this.fboHeight;
+    let curTex = srcTex;
+    let writeIdx = 0;
+
+    for (const sf of layer.smartFilters) {
+      if (!sf.enabled || sf.opacity <= 0) continue;
+
+      let blurTex = curTex;
+      if (smartFilterNeedsBlurPrepass(sf.kind)) {
+        const radiusPx = getSmartFilterPrepassRadiusPx(sf, scale);
+        blurTex = this.runSeparableBlur(gl, curTex, radiusPx, false, false, this.blurFboB!);
+      }
+
+      const dstFbo = writeIdx === 0 ? this.sfPingA : this.sfPingB;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo.fbo);
+      gl.viewport(0, 0, cw, ch);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.smartFilterProg);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, curTex);
+      gl.uniform1i(gl.getUniformLocation(this.smartFilterProg, 'u_srcTex'), 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, blurTex);
+      gl.uniform1i(gl.getUniformLocation(this.smartFilterProg, 'u_blurTex'), 1);
+
+      bindSmartFilterUniforms(gl, this.smartFilterProg, sf, cw, ch, scale);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      curTex = dstFbo.tex;
+      writeIdx = 1 - writeIdx;
+    }
+
+    return curTex;
+  }
+
   private renderSingleLayerBodyTexture(
     gl: WebGL2RenderingContext,
     layer: StudioLayerNode,
@@ -1118,6 +1156,9 @@ export class WebGL2Compositor implements StudioCompositor {
                 scale
               );
               let groupTex = (gRead === 0 ? gA : gB).tex;
+              if (hasActiveSmartFilters(layer.smartFilters)) {
+                groupTex = this.renderSmartFiltersOnGpu(gl, groupTex, layer, scale);
+              }
 
               // Apply mask into bodyFbo if needed for fx or clipping
               if (maskInfo.tex && (hasFx || nextClipsToUs)) {
@@ -1175,18 +1216,49 @@ export class WebGL2Compositor implements StudioCompositor {
           continue;
         }
 
-        // --- ADJUSTMENT NODE ---
-        if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
+        // --- ADJUSTMENT NODE (All 15 Phase 3 GPU Adjustments + legacy basic-glow) ---
+        if (layer.kind === 'adjustment' && layer.adjustment) {
           const adj = layer.adjustment;
           const maskInfo = this.getMaskTexWithFeather(gl, layer, doc, tileStore, mipLevel, scale);
           const srcFbo = pair[readIdx];
           const dstFbo = pair[1 - readIdx];
+
+          let inputTex = srcFbo.tex;
+          if (adj.type === 'basic-glow' && (adj.blur ?? 0) > 0.2) {
+            inputTex = this.runSeparableBlur(gl, srcFbo.tex, Math.max(1, adj.blur * scale), false, false, this.blurFboB!);
+          }
+
+          // Upload 1D LUT texture for Curves or Gradient Map
+          if ((adj.type === 'curves' || adj.type === 'gradient-map') && this.lut1dTex) {
+            const lutBytes = buildAdjustmentLut1D(adj);
+            gl.bindTexture(gl.TEXTURE_2D, this.lut1dTex);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lutBytes);
+          }
+
+          // Upload 2D-tiled 3D LUT texture for 3D LUT (.cube / 12 built-in looks)
+          if (adj.type === 'lut-3d' && this.lut3dTex) {
+            const presetId = typeof adj.params.presetId === 'string' ? adj.params.presetId : 'teal-orange';
+            const customText = typeof adj.params.customCubeText === 'string' ? adj.params.customCubeText : '';
+            const sig = presetId === 'custom' ? `custom:${customText.length}:${customText.slice(0, 80)}` : presetId;
+            if (sig !== this.lut3dSig) {
+              const cube = resolveCubeLutForAdjustment(adj);
+              const packed = packCubeLutToRgba2D(cube);
+              gl.bindTexture(gl.TEXTURE_2D, this.lut3dTex);
+              gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, packed.width, packed.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, packed.data);
+              this.lut3dSig = sig;
+            }
+          }
+
           gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo.fbo);
           gl.viewport(0, 0, cw, ch);
           gl.useProgram(this.adjProg);
+
           gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, srcFbo.tex);
+          gl.bindTexture(gl.TEXTURE_2D, inputTex);
           gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_tex'), 0);
+
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, maskInfo.tex ?? srcFbo.tex);
           gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_maskTex'), 1);
@@ -1194,15 +1266,27 @@ export class WebGL2Compositor implements StudioCompositor {
           gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_maskDensity'), layer.mask ? layer.mask.density / 100 : 1);
           gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_maskInverted'), layer.mask?.inverted ? 1 : 0);
           gl.uniform2f(gl.getUniformLocation(this.adjProg!, 'u_maskUvOffset'), maskInfo.uvOffX, maskInfo.uvOffY);
+
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, activeClipTex ?? srcFbo.tex);
           gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_clipTex'), 2);
           gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_hasClip'), activeClipTex ? 1 : 0);
-          gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_brightness'), (adj.brightness ?? 100) / 100);
-          gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_contrast'), (adj.contrast ?? 100) / 100);
-          gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_saturation'), (adj.saturation ?? 100) / 100);
-          gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_hueRad'), ((adj.hue ?? 0) * Math.PI) / 180);
-          gl.uniform1f(gl.getUniformLocation(this.adjProg!, 'u_opacity'), opacity01);
+
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, this.lut1dTex ?? srcFbo.tex);
+          gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_lut1d'), 3);
+
+          gl.activeTexture(gl.TEXTURE4);
+          gl.bindTexture(gl.TEXTURE_2D, this.lut3dTex ?? srcFbo.tex);
+          gl.uniform1i(gl.getUniformLocation(this.adjProg!, 'u_lut3d'), 4);
+
+          bindAdjustmentProUniforms(gl, this.adjProg!, adj, {
+            opacity01,
+            blendMode: layer.blendMode,
+            blendIf: layer.blendIf,
+            width: cw,
+            height: ch,
+          });
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           readIdx = 1 - readIdx;
           if (!layer.clippingMask) {
@@ -1226,10 +1310,15 @@ export class WebGL2Compositor implements StudioCompositor {
         const rawBodyTex = this.renderSingleLayerBodyTexture(gl, layer, doc, tileStore, assetStore, mipLevel, scale);
         if (!rawBodyTex) continue;
 
+        // Apply non-destructive Smart Filter stack before Mask & Layer Styles (`fx`)
+        const filteredBodyTex = hasActiveSmartFilters(layer.smartFilters)
+          ? this.renderSmartFiltersOnGpu(gl, rawBodyTex, layer, scale)
+          : rawBodyTex;
+
         const maskInfo = this.getMaskTexWithFeather(gl, layer, doc, tileStore, mipLevel, scale);
 
         // If Layer Styles (`fx`) or a following Clipping Mask needs masked body alpha, bake mask into bodyFbo
-        let layerSourceTex = rawBodyTex;
+        let layerSourceTex = filteredBodyTex;
         let maskAppliedInBody = false;
 
         if (hasFx || nextClipsToUs) {
@@ -1239,10 +1328,10 @@ export class WebGL2Compositor implements StudioCompositor {
           gl.clear(gl.COLOR_BUFFER_BIT);
           gl.useProgram(this.applyMaskProg);
           gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, rawBodyTex);
+          gl.bindTexture(gl.TEXTURE_2D, filteredBodyTex);
           gl.uniform1i(gl.getUniformLocation(this.applyMaskProg!, 'u_bodyTex'), 0);
           gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, maskInfo.tex ?? rawBodyTex);
+          gl.bindTexture(gl.TEXTURE_2D, maskInfo.tex ?? filteredBodyTex);
           gl.uniform1i(gl.getUniformLocation(this.applyMaskProg!, 'u_maskTex'), 1);
           gl.uniform1i(gl.getUniformLocation(this.applyMaskProg!, 'u_hasMask'), maskInfo.tex ? 1 : 0);
           gl.uniform1f(gl.getUniformLocation(this.applyMaskProg!, 'u_maskDensity'), layer.mask ? layer.mask.density / 100 : 1);
@@ -1569,6 +1658,7 @@ export class WebGL2Compositor implements StudioCompositor {
     this.strokeFxProg = null;
     this.shadowGlowProg = null;
     this.innerOverlayProg = null;
+    this.smartFilterProg = null;
     this.quadVao = null;
     this.quadBuf = null;
     this.allFbos = [];
@@ -1580,6 +1670,11 @@ export class WebGL2Compositor implements StudioCompositor {
     this.fxPingA = null;
     this.fxPingB = null;
     this.fxTempFbo = null;
+    this.sfPingA = null;
+    this.sfPingB = null;
+    this.lut1dTex = null;
+    this.lut3dTex = null;
+    this.lut3dSig = '';
     this.fboWidth = 0;
     this.fboHeight = 0;
     this.layerTexCache.clear();
@@ -1601,6 +1696,10 @@ export class WebGL2Compositor implements StudioCompositor {
       this.deleteFbo(gl, this.fxPingA);
       this.deleteFbo(gl, this.fxPingB);
       this.deleteFbo(gl, this.fxTempFbo);
+      this.deleteFbo(gl, this.sfPingA);
+      this.deleteFbo(gl, this.sfPingB);
+      if (this.lut1dTex) gl.deleteTexture(this.lut1dTex);
+      if (this.lut3dTex) gl.deleteTexture(this.lut3dTex);
       if (this.blendProg) gl.deleteProgram(this.blendProg);
       if (this.adjProg) gl.deleteProgram(this.adjProg);
       if (this.warpProg) gl.deleteProgram(this.warpProg);
@@ -1609,6 +1708,7 @@ export class WebGL2Compositor implements StudioCompositor {
       if (this.strokeFxProg) gl.deleteProgram(this.strokeFxProg);
       if (this.shadowGlowProg) gl.deleteProgram(this.shadowGlowProg);
       if (this.innerOverlayProg) gl.deleteProgram(this.innerOverlayProg);
+      if (this.smartFilterProg) gl.deleteProgram(this.smartFilterProg);
       if (this.quadVao) gl.deleteVertexArray(this.quadVao);
       if (this.quadBuf) gl.deleteBuffer(this.quadBuf);
     }

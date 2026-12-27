@@ -9,13 +9,20 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
+import { registerPhase3Adjustments } from '@/lib/studio/compositor/adjustmentShaders';
+import { registerPhase3Filters } from '@/lib/studio/compositor/filterShaders';
 import { panelRegistry } from '@/lib/studio/registries';
+import { AdjustmentInspector } from './adjustments/AdjustmentInspector';
+import { SmartFilterGallery } from './adjustments/SmartFilterGallery';
 import { BrushInspector } from './brush/BrushInspector';
 import { SeamlessWrapPanel } from './brush/SeamlessWrapPanel';
 import { LayerStackPanel } from './layers/LayerStackPanel';
 import { GuidesAndAlignInspector } from './vector/RulersAndGuidesOverlay';
 import { TextInspector } from './vector/TextInspector';
 import { VectorShapeInspector } from './vector/VectorShapeInspector';
+
+registerPhase3Adjustments();
+registerPhase3Filters();
 
 interface RightInspectorDockProps {
   engine: StudioEngine;
@@ -57,10 +64,18 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
       {/* TAB 1: FULL LAYER STACK, GROUPS, 27 BLEND MODES, MASKS & LIVE FX */}
       {activeTab === 'layers' && <LayerStackPanel engine={engine} snap={snap} />}
 
-      {/* TAB 1b (Phase 5): PRO BRUSH, SYMMETRY, RETOUCH & GRADIENTS */}
+      {/* TAB 1b (Phase 3): 15 GPU ADJUSTMENT LAYERS & SMART FILTER GALLERY */}
+      {activeTab === 'adjust' && (
+        <div data-adjust-scroll-pane className="max-h-[735px] space-y-2 overflow-y-auto pr-0.5">
+          <AdjustmentInspector engine={engine} snap={snap} />
+          <SmartFilterGallery engine={engine} snap={snap} />
+        </div>
+      )}
+
+      {/* TAB 1c (Phase 5): PRO BRUSH, SYMMETRY, RETOUCH & GRADIENTS */}
       {activeTab === 'brush' && <BrushInspector engine={engine} snap={snap} />}
 
-      {/* TAB 1c (Phase 5): LIVE 3×3 SEAMLESS TILE WRAP PAINTING */}
+      {/* TAB 1d (Phase 5): LIVE 3×3 SEAMLESS TILE WRAP PAINTING */}
       {activeTab === 'wrap' && <SeamlessWrapPanel engine={engine} snap={snap} />}
 
       {/* TAB: SHAPES, BEZIER PEN & PATH BOOLEANS (Phase 6) */}

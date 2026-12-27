@@ -20,6 +20,7 @@ import {
   type SelectionMask,
 } from '@/lib/engines/selection';
 import type { RawBitmap } from '@/lib/engines/resample';
+import { computeHistogram, type HistogramData } from '@/lib/engines/colorRaw';
 import { createSampleCanvas } from '@/lib/sampleImages';
 import {
   clampZoom,
@@ -28,6 +29,15 @@ import {
   zoomAtScreenPoint,
   type CameraState,
 } from './camera';
+import {
+  createDefaultAdjustmentConfig,
+  registerPhase3Adjustments,
+} from './compositor/adjustmentShaders';
+import {
+  createDefaultSmartFilterNode,
+  getSmartFilterMeta,
+  registerPhase3Filters,
+} from './compositor/filterShaders';
 import type { StudioCompositor } from './compositor/interface';
 import { createStudioCompositor } from './compositor/webgl2Compositor';
 import { HistoryManager, type HistoryEntry } from './history';
@@ -38,7 +48,7 @@ import {
   peekRecoveryMeta,
   type RecoveryMeta,
 } from './persistence/idbRecovery';
-import { registerPhase1Defaults } from './registries';
+import { adjustmentRegistry, registerPhase1Defaults } from './registries';
 import { extractSelectionContours, type SelectionContours } from './selection/contourAnts';
 import {
   rasterizePolygonMask,
@@ -58,6 +68,7 @@ import {
   isPositionLocked,
   isTransparentLocked,
   makeStudioId,
+  type AdjustmentConfig,
   type BlendIfConfig,
   type BlendMode27,
   type BrushSettings,
@@ -75,6 +86,8 @@ import {
   type SavedSelectionChannel,
   type SelectionTransformDraft,
   type SerializedBrushPreset,
+  type SmartFilterKind,
+  type SmartFilterNode,
   type SmudgeBlurMode,
   type StudioDocument,
   type StudioGridConfig,
@@ -449,6 +462,8 @@ export class StudioEngine {
 
   constructor(preferWebGL2 = true) {
     registerPhase1Defaults();
+    registerPhase3Adjustments();
+    registerPhase3Filters();
     this.preferWebGL2 = preferWebGL2;
     // Start deterministically with Canvas2D & empty doc so Astro SSR and first client hydration render match identically
     this.compositor = createStudioCompositor(false);
@@ -2071,6 +2086,235 @@ export class StudioEngine {
     }
     this.updateLayer(layerId, patch, true, `Applied "${preset.label}" fx to ${layer.name}`);
     this.statusMessage = `Applied "${preset.label}" effect to "${layer.name}"!`;
+    this.emitUiChange();
+  }
+
+  // --- Phase 3: 15 Non-Destructive Adjustment Layers & Live Histogram ---
+
+  public addAdjustmentLayer(type: AdjustmentConfig['type']): StudioLayerNode {
+    const def = adjustmentRegistry.get(type);
+    const adjConfig = def ? def.createDefault() : createDefaultAdjustmentConfig(type);
+    const label = def ? def.label : type;
+    const created: StudioLayerNode = {
+      id: makeStudioId('adj'),
+      parentId: null,
+      name: label,
+      kind: 'adjustment',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'pink',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      adjustment: adjConfig,
+    };
+
+    this.commitDoc(`Added ${label} Adjustment`, (draft) => {
+      draft.layersById[created.id] = created;
+      const active = this.activeLayerId ? draft.layersById[this.activeLayerId] : null;
+      if (active && active.kind === 'group') {
+        created.parentId = active.id;
+        draft.childOrderByGroup[active.id] = [...(draft.childOrderByGroup[active.id] ?? []), created.id];
+      } else if (active && active.parentId && draft.layersById[active.parentId]) {
+        created.parentId = active.parentId;
+        const sibs = [...(draft.childOrderByGroup[active.parentId] ?? [])];
+        const idx = sibs.indexOf(active.id);
+        if (idx >= 0) sibs.splice(idx + 1, 0, created.id);
+        else sibs.push(created.id);
+        draft.childOrderByGroup[active.parentId] = sibs;
+      } else if (active) {
+        const idx = draft.rootOrder.indexOf(active.id);
+        if (idx >= 0) draft.rootOrder.splice(idx + 1, 0, created.id);
+        else draft.rootOrder.push(created.id);
+      } else {
+        draft.rootOrder.push(created.id);
+      }
+    });
+    this.activeLayerId = created.id;
+    this.statusMessage = `Added "${label}" non-destructive adjustment layer!`;
+    this.emitUiChange();
+    return created;
+  }
+
+  public updateAdjustmentConfig(
+    layerId: string,
+    adjustment: AdjustmentConfig,
+    recordHistory = false,
+    label?: string
+  ): void {
+    const existing = this.doc.layersById[layerId];
+    if (!existing || existing.kind !== 'adjustment' || existing.locks.all) return;
+    this.updateLayer(layerId, { adjustment }, recordHistory, label ?? `Edited ${existing.name}`);
+  }
+
+  public resetAdjustmentLayer(layerId: string): void {
+    const existing = this.doc.layersById[layerId];
+    if (!existing || existing.kind !== 'adjustment' || !existing.adjustment || existing.locks.all) return;
+    const def = createDefaultAdjustmentConfig(existing.adjustment.type);
+    this.updateLayer(layerId, { adjustment: def }, true, `Reset ${existing.name}`);
+    this.statusMessage = `Reset "${existing.name}" back to defaults.`;
+    this.emitUiChange();
+  }
+
+  /**
+   * Computes a fast live RGB + Luma histogram powered by `colorRaw.ts` (`computeHistogram`).
+   * SSR-safe: uses pure-JS composite when DOM canvas is unavailable.
+   */
+  public computeDocumentHistogram(excludeLayerId?: string): HistogramData {
+    const targetDoc: StudioDocument =
+      excludeLayerId && this.doc.layersById[excludeLayerId]
+        ? {
+            ...this.doc,
+            layersById: {
+              ...this.doc.layersById,
+              [excludeLayerId]: { ...this.doc.layersById[excludeLayerId], visible: false },
+            },
+          }
+        : this.doc;
+
+    if (typeof document === 'undefined') {
+      const bmp = compositeDocumentToBitmap(targetDoc, this.tileStore, this.assetStore);
+      return computeHistogram(bmp);
+    }
+
+    const maxSide = 220;
+    const scale = Math.min(1, maxSide / Math.max(1, targetDoc.width, targetDoc.height));
+    const sw = Math.max(1, Math.round(targetDoc.width * scale));
+    const sh = Math.max(1, Math.round(targetDoc.height * scale));
+    const small = document.createElement('canvas');
+    small.width = sw;
+    small.height = sh;
+    this.compositor.renderViewport({
+      targetCanvas: small,
+      doc: targetDoc,
+      tileStore: this.tileStore,
+      assetStore: this.assetStore,
+      viewport: { zoom: scale, panX: 0, panY: 0, dpr: 1, interactiveProxy: true },
+    });
+    return computeHistogram(canvasToBitmap(small));
+  }
+
+  /**
+   * Captures a tiny downsampled bitmap of the target layer (or composite) so the
+   * Smart Filter Gallery can render instant live preview thumbnails.
+   */
+  public captureFilterPreviewBase(layerId?: string, thumbW = 72, thumbH = 52): RawBitmap | null {
+    if (typeof document === 'undefined') return null;
+    try {
+      const c = document.createElement('canvas');
+      c.width = thumbW;
+      c.height = thumbH;
+      const ctx = c.getContext('2d')!;
+      const layer = layerId ? this.doc.layersById[layerId] : null;
+      if (layer && layer.kind !== 'adjustment' && layer.kind !== 'group') {
+        const cleanDoc: StudioDocument = {
+          ...this.doc,
+          layersById: {
+            ...this.doc.layersById,
+            [layer.id]: { ...layer, smartFilters: [] },
+          },
+        };
+        const full = this.compositor.renderSingleLayerFullRes(layer.id, cleanDoc, this.tileStore, this.assetStore);
+        ctx.fillStyle = '#FFF9F2';
+        ctx.fillRect(0, 0, thumbW, thumbH);
+        ctx.drawImage(full, 0, 0, thumbW, thumbH);
+      } else {
+        const fit = fitDocumentToViewport(this.doc.width, this.doc.height, thumbW, thumbH, 0);
+        this.compositor.renderViewport({
+          targetCanvas: c,
+          doc: this.doc,
+          tileStore: this.tileStore,
+          assetStore: this.assetStore,
+          viewport: { ...fit, dpr: 1, interactiveProxy: true },
+        });
+      }
+      return canvasToBitmap(c);
+    } catch {
+      return null;
+    }
+  }
+
+  // --- Phase 3: Live Non-Destructive Smart Filter Stack CRUD ---
+
+  public addSmartFilter(layerId: string, kind: SmartFilterKind): SmartFilterNode | null {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.kind === 'adjustment' || layer.locks.all || isPixelsLocked(layer)) return null;
+    const node = createDefaultSmartFilterNode(kind);
+    const meta = getSmartFilterMeta(kind);
+    const nextFilters = [...(layer.smartFilters ?? []), node];
+    this.updateLayer(layerId, { smartFilters: nextFilters }, true, `Added ${meta.shortLabel} Filter to ${layer.name}`);
+    this.statusMessage = `Attached "${meta.label}" Smart Filter to "${layer.name}"!`;
+    this.emitUiChange();
+    return node;
+  }
+
+  public updateSmartFilter(
+    layerId: string,
+    filterId: string,
+    patch: Partial<SmartFilterNode>,
+    recordHistory = false,
+    label?: string
+  ): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    const current = layer.smartFilters ?? [];
+    if (!current.some((f) => f.id === filterId)) return;
+    const nextFilters = current.map((f) => (f.id === filterId ? { ...f, ...patch } : f));
+    this.updateLayer(layerId, { smartFilters: nextFilters }, recordHistory, label ?? `Edited Smart Filter on ${layer.name}`);
+  }
+
+  public toggleSmartFilter(layerId: string, filterId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all) return;
+    const target = (layer.smartFilters ?? []).find((f) => f.id === filterId);
+    if (!target) return;
+    const nextEnabled = !target.enabled;
+    this.updateSmartFilter(
+      layerId,
+      filterId,
+      { enabled: nextEnabled },
+      true,
+      `${nextEnabled ? 'Enabled' : 'Disabled'} ${getSmartFilterMeta(target.kind).shortLabel} Filter`
+    );
+  }
+
+  public reorderSmartFilter(layerId: string, filterId: string, direction: 'up' | 'down'): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    const list = [...(layer.smartFilters ?? [])];
+    const idx = list.findIndex((f) => f.id === filterId);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= list.length) return;
+    [list[idx], list[swapIdx]] = [list[swapIdx], list[idx]];
+    this.updateLayer(layerId, { smartFilters: list }, true, `Reordered Smart Filters on ${layer.name}`);
+  }
+
+  public removeSmartFilter(layerId: string, filterId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    const target = (layer.smartFilters ?? []).find((f) => f.id === filterId);
+    if (!target) return;
+    const nextFilters = (layer.smartFilters ?? []).filter((f) => f.id !== filterId);
+    this.updateLayer(
+      layerId,
+      { smartFilters: nextFilters },
+      true,
+      `Removed ${getSmartFilterMeta(target.kind).shortLabel} Filter`
+    );
+    this.statusMessage = `Removed "${getSmartFilterMeta(target.kind).shortLabel}" Smart Filter from "${layer.name}".`;
+    this.emitUiChange();
+  }
+
+  public clearSmartFilters(layerId: string): void {
+    const layer = this.doc.layersById[layerId];
+    if (!layer || layer.locks.all || isPixelsLocked(layer)) return;
+    this.updateLayer(layerId, { smartFilters: [] }, true, `Cleared Smart Filters on ${layer.name}`);
+    this.statusMessage = `Cleared all Smart Filters on "${layer.name}".`;
     this.emitUiChange();
   }
 
@@ -4382,9 +4626,13 @@ export class StudioEngine {
     };
   }
 
+  public serializeProjectJsonString(): string {
+    return JSON.stringify(this.exportProjectPayload());
+  }
+
   public saveProjectJson(): void {
-    const payload = this.exportProjectPayload();
-    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const jsonText = this.serializeProjectJsonString();
+    const blob = new Blob([jsonText], { type: 'application/json' });
     downloadBlob(
       blob,
       `${(this.doc.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pigture.json`
@@ -4439,6 +4687,11 @@ export class StudioEngine {
         }
       }
       const loadedDoc = parsed.doc as StudioDocument;
+      for (const layer of Object.values(loadedDoc.layersById ?? {})) {
+        if (!Array.isArray(layer.smartFilters)) {
+          layer.smartFilters = [];
+        }
+      }
       if (!loadedDoc.seamlessWrap) {
         loadedDoc.seamlessWrap = { enabled: false, previewMode: 'grid' };
       }
@@ -4583,9 +4836,13 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
+  public async loadProjectJsonString(jsonText: string, fileName = 'project.pigture.json'): Promise<void> {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    await this.importProjectPayload(parsed, fileName);
+  }
+
   public async loadProjectJson(file: File): Promise<void> {
-    const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
-    await this.importProjectPayload(parsed, file.name);
+    await this.loadProjectJsonString(await file.text(), file.name);
   }
 
   // =========================================================================
@@ -5639,6 +5896,25 @@ export class StudioEngine {
 
   public executeCommand(commandId: string): void {
     this.commandPaletteOpen = false;
+    if (commandId.startsWith('adj.add.')) {
+      const adjType = commandId.slice('adj.add.'.length) as AdjustmentConfig['type'];
+      this.addAdjustmentLayer(adjType);
+      this.setActiveInspectorTab('adjust');
+      return;
+    }
+    if (commandId.startsWith('filter.add.')) {
+      const kind = commandId.slice('filter.add.'.length) as SmartFilterKind;
+      const active = this.getActiveLayer();
+      const target =
+        active && active.kind !== 'adjustment'
+          ? active
+          : Object.values(this.doc.layersById).find((l) => l.kind !== 'adjustment');
+      if (target) {
+        this.addSmartFilter(target.id, kind);
+        this.setActiveInspectorTab('adjust');
+      }
+      return;
+    }
     switch (commandId) {
       case 'doc.new':
         this.setNewDocModalOpen(true);
