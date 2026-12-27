@@ -33,6 +33,11 @@ export function serializeReferencedSparseTiles(
   for (const layer of Object.values(doc.layersById)) {
     if (layer.tileLayerId) referenced.add(layer.tileLayerId);
     if (layer.mask?.tileLayerId) referenced.add(layer.mask.tileLayerId);
+    if (Array.isArray(layer.smartFilters)) {
+      for (const sf of layer.smartFilters) {
+        if (sf.mask?.tileLayerId) referenced.add(sf.mask.tileLayerId);
+      }
+    }
   }
   const out: Record<string, SerializedSparseTile[]> = {};
   for (const tlId of referenced) {

@@ -21,6 +21,10 @@ export interface ShortcutHandlers {
   toggleFreeTransform?: () => void;
   toggleRulers?: () => void;
   deleteSelectedAnchor?: () => boolean;
+  saveProject?: () => void;
+  saveProjectAs?: () => void;
+  openProject?: () => void;
+  openExportModal?: () => void;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -66,6 +70,29 @@ export function attachStudioShortcuts(handlers: ShortcutHandlers): () => void {
     if (mod && key === 'k') {
       e.preventDefault();
       handlers.openCommandPalette();
+      return;
+    }
+
+    // Always allow local Save (Cmd/Ctrl+S), Save As (Cmd/Ctrl+Shift+S), Open (Cmd/Ctrl+O), Export (Cmd/Ctrl+Shift+E)
+    if (mod && key === 's') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        handlers.saveProjectAs?.();
+      } else {
+        handlers.saveProject?.();
+      }
+      return;
+    }
+
+    if (mod && key === 'o' && handlers.openProject) {
+      e.preventDefault();
+      handlers.openProject();
+      return;
+    }
+
+    if (mod && e.shiftKey && key === 'e' && handlers.openExportModal) {
+      e.preventDefault();
+      handlers.openExportModal();
       return;
     }
 

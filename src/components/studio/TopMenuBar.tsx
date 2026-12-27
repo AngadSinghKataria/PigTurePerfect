@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Download,
   FilePlus2,
@@ -18,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
+import { isOpenFilePickerSupported } from '@/lib/studio/io/pigArchive';
 
 interface TopMenuBarProps {
   engine: StudioEngine;
@@ -26,13 +27,36 @@ interface TopMenuBarProps {
 
 export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
   const isPro = snap.workspaceMode === 'pro';
+  const openInputRef = useRef<HTMLInputElement>(null);
+
+  const handleOpenClick = () => {
+    if (isOpenFilePickerSupported()) {
+      void engine.openLocalProjectPicker();
+    } else {
+      openInputRef.current?.click();
+    }
+  };
 
   return (
     <div
       data-studio-topbar
       className="comic-card flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 bg-white p-2.5 sm:p-3"
     >
-      {/* Left Cluster: Document, Photo, Undo/Redo, Command Palette */}
+      {/* Hidden universal file input for .pig, .pigture.json, .psd & image open */}
+      <input
+        ref={openInputRef}
+        type="file"
+        accept=".pig,.json,.psd,.psb,image/*"
+        data-studio-open-input
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void engine.openStudioFile(f, null);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Left Cluster: Document, Photo, Local Save/Open, Undo/Redo, Command Palette */}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -50,15 +74,46 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
           <span>Add Photo</span>
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,.psd,.psb,.pig,.json"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) void engine.addImageFileLayer(f);
+              if (f) void engine.openStudioFile(f, null);
               e.target.value = '';
             }}
           />
         </label>
+
+        {/* Prominent Local Client-Side Save & Open Project (.pig / .pigture.json / .psd) */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void engine.saveProjectPig({ saveAs: false })}
+            disabled={snap.ioBusy}
+            data-studio-save-project
+            className="comic-btn comic-btn-white px-2.5 py-1.5 text-xs"
+            title={
+              snap.hasLinkedFileHandle && snap.linkedFileName
+                ? `Quick-save changes to ${snap.linkedFileName} (Cmd/Ctrl+S)`
+                : 'Save editable project locally (.pig • Cmd/Ctrl+S)'
+            }
+          >
+            <Save className="h-3.5 w-3.5 shrink-0 text-[#FF5470]" />
+            <span>{snap.hasLinkedFileHandle ? 'Save' : 'Save .pig'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenClick}
+            disabled={snap.ioBusy}
+            data-studio-open-project
+            className="comic-btn comic-btn-white px-2.5 py-1.5 text-xs"
+            title="Open local project (.pig / .pigture.json), layered Photoshop .psd, or photo (Cmd/Ctrl+O)"
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#3B1F16]" />
+            <span>Open</span>
+          </button>
+        </div>
 
         <button
           type="button"
@@ -109,7 +164,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
         </button>
       </div>
 
-      {/* Center/Right Cluster: Simple/Pro, Split Curtain, Grid, Focus, Project & Export */}
+      {/* Center/Right Cluster: Simple/Pro, Split Curtain, Rulers, Grid, Focus & Pro Export */}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {/* Simple vs Pro Workspace Segmented Switch */}
         <div
@@ -213,121 +268,97 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
           )}
         </button>
 
-        {/* Project Save/Open */}
-        {isPro && (
-          <>
-            <button
-              type="button"
-              onClick={() => engine.saveProjectJson()}
-              className="comic-btn comic-btn-white px-2 py-1.5 text-xs"
-              title="Save editable project (.pigture.json)"
-            >
-              <Save className="h-3.5 w-3.5" />
-            </button>
-            <label
-              className="comic-btn comic-btn-white cursor-pointer px-2 py-1.5 text-xs"
-              title="Open saved .pigture.json project"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <input
-                type="file"
-                accept=".json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void engine.loadProjectJson(f);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-          </>
-        )}
-
-        {/* Quick Export Buttons */}
+        {/* Quick PNG + Unified Pro Export Dialog + More Formats Menu */}
         <div className="flex flex-wrap items-center gap-1">
-          {(['png', 'jpeg', 'psd'] as const).map((fmt) => (
-            <button
-              key={fmt}
-              type="button"
-              onClick={() => void engine.exportFormat(fmt)}
-              className={`comic-btn px-2 py-1.5 text-[11px] uppercase ${
-                fmt === 'png'
-                  ? 'comic-btn-green'
-                  : fmt === 'psd'
-                    ? 'comic-btn-yellow'
-                    : 'comic-btn-white'
-              }`}
-              title={`Save ${fmt.toUpperCase()} (${snap.doc.width}×${snap.doc.height}px)`}
-            >
-              <Download className="h-3 w-3 shrink-0" />
-              <span>{fmt === 'jpeg' ? 'JPG' : fmt}</span>
-            </button>
-          ))}
-          {isPro &&
-            (['webp', 'tiff', 'pdf'] as const).map((fmt) => (
-              <button
-                key={fmt}
-                type="button"
-                onClick={() => void engine.exportFormat(fmt)}
-                className="comic-btn comic-btn-white px-2 py-1.5 text-[11px] uppercase"
-                title={`Export ${fmt.toUpperCase()}`}
-              >
-                {fmt}
-              </button>
-            ))}
-          {!isPro && (
-            <details className="relative">
-              <summary className="comic-btn comic-btn-white list-none px-2 py-1.5 text-[11px]">
-                <SlidersHorizontal className="h-3 w-3" /> More
-              </summary>
-              <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-2xl border-2 border-[#3B1F16] bg-white p-2 shadow-[4px_4px_0_#3B1F16]">
-                <div className="flex flex-col gap-1 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => void engine.exportFormat('webp')}
-                    className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
-                  >
-                    Export WebP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void engine.exportFormat('tiff')}
-                    className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
-                  >
-                    Export Print TIFF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void engine.exportFormat('pdf')}
-                    className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
-                  >
-                    Export PDF Page
-                  </button>
-                  <hr className="border-[#3B1F16]/15" />
-                  <button
-                    type="button"
-                    onClick={() => engine.saveProjectJson()}
-                    className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
-                  >
-                    Save Project (.json)
-                  </button>
-                  <label className="cursor-pointer rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]">
-                    Open Project (.json)
-                    <input
-                      type="file"
-                      accept=".json"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void engine.loadProjectJson(f);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                </div>
+          <button
+            type="button"
+            onClick={() => void engine.exportFormat('png')}
+            data-studio-quick-png
+            className="comic-btn comic-btn-white px-2 py-1.5 text-[11px]"
+            title={`1-click Quick PNG (${snap.doc.width}×${snap.doc.height}px)`}
+          >
+            <Download className="h-3 w-3 shrink-0" />
+            <span>Quick PNG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => engine.setProExportModalOpen(true, 'png')}
+            data-studio-open-export
+            className="comic-btn comic-btn-green px-2.5 py-1.5 text-xs"
+            title="Export Image with live preview, Target File Size (KB/MB), Layered PSD & .pig archive (Cmd/Ctrl+Shift+E)"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>Export…</span>
+          </button>
+
+          <details className="relative">
+            <summary className="comic-btn comic-btn-white list-none px-2 py-1.5 text-[11px]">
+              <SlidersHorizontal className="h-3 w-3" />
+              <span className="hidden sm:inline">More</span>
+            </summary>
+            <div className="absolute right-0 z-30 mt-1.5 w-52 rounded-2xl border-2 border-[#3B1F16] bg-white p-2 shadow-[4px_4px_0_#3B1F16]">
+              <div className="flex flex-col gap-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => void engine.saveProjectPig({ saveAs: true })}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Save Project As… (.pig)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engine.saveProjectJson()}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Save Legacy JSON (.pigture.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenClick}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Open .pig / .psd / .json…
+                </button>
+                <hr className="border-[#3B1F16]/15" />
+                <button
+                  type="button"
+                  onClick={() => void engine.exportFormat('psd')}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Quick Export Layered PSD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void engine.exportFormat('jpeg')}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Quick Export JPG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void engine.exportFormat('webp')}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Quick Export WebP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void engine.exportFormat('tiff')}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Quick Export Print TIFF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void engine.exportFormat('pdf')}
+                  className="rounded-lg px-2 py-1 text-left hover:bg-[#FFF0F6]"
+                >
+                  Quick Export PDF Page
+                </button>
               </div>
-            </details>
-          )}
+            </div>
+          </details>
         </div>
       </div>
     </div>

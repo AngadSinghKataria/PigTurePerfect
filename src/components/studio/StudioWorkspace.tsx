@@ -7,6 +7,7 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import { ContextualActionBar } from './ContextualActionBar';
 import { HistoryScrubberBar } from './HistoryScrubberBar';
 import { NewDocumentModal, ResizeCanvasModal } from './io/NewDocumentModal';
+import { ProExportModal } from './io/ProExportModal';
 import { BlendIfModal } from './layers/BlendIfModal';
 import { LeftToolDock } from './LeftToolDock';
 import { RightInspectorDock } from './RightInspectorDock';
@@ -45,7 +46,9 @@ export const StudioWorkspace: React.FC = () => {
       openCommandPalette: () => engine.setCommandPaletteOpen(!engine.getSnapshot().commandPaletteOpen),
       closeModalsOrFocus: () => {
         const s = engine.getSnapshot();
-        if (s.commandPaletteOpen) {
+        if (s.proExportModalOpen) {
+          engine.setProExportModalOpen(false);
+        } else if (s.commandPaletteOpen) {
           engine.setCommandPaletteOpen(false);
         } else if (s.liquifyModalOpen) {
           engine.setLiquifyModalOpen(false);
@@ -114,6 +117,10 @@ export const StudioWorkspace: React.FC = () => {
       toggleFreeTransform: () => engine.toggleFreeTransform(),
       toggleRulers: () => engine.toggleRulers(),
       deleteSelectedAnchor: () => engine.deleteSelectedAnchorFromActivePath(),
+      saveProject: () => void engine.saveProjectPig({ saveAs: false }),
+      saveProjectAs: () => void engine.saveProjectPig({ saveAs: true }),
+      openProject: () => void engine.openLocalProjectPicker(),
+      openExportModal: () => engine.setProExportModalOpen(true),
     });
   }, [engine]);
 
@@ -158,6 +165,7 @@ export const StudioWorkspace: React.FC = () => {
       <RefineEdgeModal engine={engine} snap={snap} />
       <LiquifyModal engine={engine} snap={snap} />
       <MultiCropModal engine={engine} snap={snap} />
+      <ProExportModal engine={engine} snap={snap} />
     </div>
   );
 };

@@ -151,6 +151,33 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
   const hoverDocRef = useRef<{ x: number; y: number } | null>(null);
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 440 });
   const [rulerCursorPt, setRulerCursorPt] = useState<{ x: number; y: number } | null>(null);
+  const [fileDropHover, setFileDropHover] = useState(false);
+
+  const onDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer?.types?.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!fileDropHover) setFileDropHover(true);
+    }
+  };
+
+  const onDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setFileDropHover(false);
+    }
+  };
+
+  const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    setFileDropHover(false);
+    const files = Array.from(e.dataTransfer.files);
+    void (async () => {
+      for (const file of files) {
+        await engine.openStudioFile(file, null);
+      }
+    })();
+  };
 
   // Attach & observe responsive viewport size
   useEffect(() => {
@@ -1834,10 +1861,26 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       <div
         ref={containerRef}
         data-studio-viewport
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
         className={`relative w-full overflow-hidden rounded-2xl border-[2.5px] border-[#3B1F16] bg-[#EAE1DA] ${
           snap.fullscreenFocus ? 'min-h-[58vh] flex-1' : 'h-[360px] sm:h-[460px] lg:h-[520px]'
         }`}
       >
+        {fileDropHover && (
+          <div
+            data-studio-drop-overlay
+            className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center rounded-2xl border-[3px] border-dashed border-[#FF5470] bg-[#FFF9F2]/90 text-center shadow-[4px_4px_0_#3B1F16]"
+          >
+            <p className="font-display text-base font-extrabold text-[#3B1F16]">
+              Drop your file right here!
+            </p>
+            <p className="mt-1 text-xs font-bold text-[#6B4436]">
+              Opens .pig projects, .pigture.json backups, layered .psd Photoshop files, or adds photos as new layers.
+            </p>
+          </div>
+        )}
         <canvas
           ref={stageCanvasRef}
           onPointerDown={onPointerDown}
