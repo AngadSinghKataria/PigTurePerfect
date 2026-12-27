@@ -174,6 +174,27 @@ export type SmartFilterKind =
   | 'swirl'
   | 'pinch-spherize';
 
+export type SmartFilterMaskShape =
+  | 'none'
+  | 'radial-center'
+  | 'radial-edge'
+  | 'linear-top'
+  | 'linear-bottom'
+  | 'linear-left'
+  | 'linear-right';
+
+export interface SmartFilterMaskConfig {
+  enabled: boolean;
+  shape: SmartFilterMaskShape;
+  inverted: boolean;
+  density: number;      // 0..100
+  feather: number;      // 0..100
+  centerX?: number;     // 0..1 normalized
+  centerY?: number;     // 0..1 normalized
+  radius?: number;      // 0.05..1 normalized
+  tileLayerId?: string;
+}
+
 export interface SmartFilterNode {
   id: string;
   kind: SmartFilterKind;
@@ -181,7 +202,34 @@ export interface SmartFilterNode {
   opacity: number;
   blendMode: BlendMode27;
   params: Record<string, number | string | boolean>;
+  mask?: SmartFilterMaskConfig;
 }
+
+export type Phase3AdjustmentType =
+  | 'brightness-contrast'
+  | 'levels'
+  | 'curves'
+  | 'exposure'
+  | 'vibrance'
+  | 'hue-saturation'
+  | 'color-balance'
+  | 'black-white'
+  | 'photo-filter'
+  | 'channel-mixer'
+  | 'gradient-map'
+  | 'posterize'
+  | 'threshold'
+  | 'invert'
+  | 'lut-3d';
+
+export type AdjustmentParamValue =
+  | number
+  | string
+  | boolean
+  | number[]
+  | GradientStop[]
+  | Array<{ x: number; y: number }>
+  | Record<string, { hue: number; sat: number; lum: number }>;
 
 /**
  * Discriminated union of non-destructive Adjustment Layer payloads.
@@ -198,24 +246,8 @@ export type AdjustmentConfig =
       blur: number;       // 0..12
     }
   | {
-      type:
-        | 'levels'
-        | 'curves'
-        | 'exposure'
-        | 'brightness-contrast'
-        | 'vibrance'
-        | 'hue-saturation'
-        | 'color-balance'
-        | 'black-white'
-        | 'photo-filter'
-        | 'channel-mixer'
-        | 'gradient-map'
-        | 'selective-color'
-        | 'posterize'
-        | 'threshold'
-        | 'invert'
-        | 'lut-3d';
-      params: Record<string, number | string | boolean | number[] | GradientStop[]>;
+      type: Phase3AdjustmentType | 'selective-color';
+      params: Record<string, AdjustmentParamValue>;
     };
 
 export interface VectorShapePayload {

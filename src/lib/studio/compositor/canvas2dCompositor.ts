@@ -15,6 +15,8 @@ import {
   type VectorMaskPreset,
 } from '../types';
 import { blendChannel27, compositeRgbaBuffers } from './blendShaders';
+import { applyAdjustmentToRgbaCpu } from './adjustmentShaders';
+import { applySmartFilterStackCpu, hasActiveSmartFilters } from './filterShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
 import { applyLayerStylesCpu, featherAlphaBuffer, hasActiveLayerStyles } from './layerStyleShaders';
 import { drawSeamlessTilePreview } from '../brush/brushEngine';
@@ -381,8 +383,11 @@ function compositeSiblingListPureJs(
       }
 
       // Isolated Group (Normal or any blend mode): render children onto transparent buffer
-      const groupBuf = new Uint8ClampedArray(w * h * 4);
-      compositeSiblingListPureJs(children, groupBuf, w, h, doc, tileStore, assetStore);
+      const rawGroupBuf = new Uint8ClampedArray(w * h * 4);
+      compositeSiblingListPureJs(children, rawGroupBuf, w, h, doc, tileStore, assetStore);
+      const groupBuf = hasActiveSmartFilters(layer.smartFilters)
+        ? applySmartFilterStackCpu(rawGroupBuf, w, h, layer.smartFilters, 1)
+        : rawGroupBuf;
       if (maskAlpha) {
         for (let p = 0; p < maskAlpha.length; p++) {
           groupBuf[p * 4 + 3] = clamp255(groupBuf[p * 4 + 3] * maskAlpha[p]);
@@ -414,10 +419,17 @@ function compositeSiblingListPureJs(
       continue;
     }
 
-    // --- ADJUSTMENT NODE ---
-    if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
+    // --- ADJUSTMENT NODE (All 15 Phase 3 Adjustments + legacy basic-glow) ---
+    if (layer.kind === 'adjustment' && layer.adjustment) {
       const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, 1);
-      applyBasicAdjustmentToPixels(dst, layer.adjustment, opacity01, maskAlpha, activeClip);
+      applyAdjustmentToRgbaCpu(dst, w, h, layer.adjustment, {
+        opacity01,
+        blendMode: layer.blendMode,
+        blendIf: activeBlendIf,
+        maskAlpha,
+        clipAlpha: activeClip,
+        scale: 1,
+      });
       if (!layer.clippingMask) {
         const a = new Float32Array(w * h);
         a.fill(opacity01);
@@ -435,8 +447,13 @@ function compositeSiblingListPureJs(
       continue;
     }
 
-    const bodyBuf = renderPureJsLayerBody(layer, w, h, tileStore, assetStore);
-    if (!bodyBuf) continue;
+    const rawBodyBuf = renderPureJsLayerBody(layer, w, h, tileStore, assetStore);
+    if (!rawBodyBuf) continue;
+
+    // Run non-destructive Smart Filter stack before Layer Mask & Layer Styles
+    const bodyBuf = hasActiveSmartFilters(layer.smartFilters)
+      ? applySmartFilterStackCpu(rawBodyBuf, w, h, layer.smartFilters, 1)
+      : rawBodyBuf;
 
     // Apply non-destructive mask (density + invert + offset + live feather!)
     const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, 1);
@@ -1023,22 +1040,26 @@ export class Canvas2DCompositor implements StudioCompositor {
         // Isolated Group
         this.compositeSiblingList(children, groupCanvas, doc, tileStore, assetStore, mipLevel, scale);
         const gImg = gctx.getImageData(0, 0, w, h);
+        const groupHasFilters = hasActiveSmartFilters(layer.smartFilters);
+        let groupPixels: Uint8ClampedArray = groupHasFilters
+          ? applySmartFilterStackCpu(gImg.data, w, h, layer.smartFilters, scale)
+          : gImg.data;
         if (maskAlpha) {
           for (let p = 0; p < maskAlpha.length; p++) {
-            gImg.data[p * 4 + 3] = clamp255(gImg.data[p * 4 + 3] * maskAlpha[p]);
+            groupPixels[p * 4 + 3] = clamp255(groupPixels[p * 4 + 3] * maskAlpha[p]);
           }
         }
         if (!layer.clippingMask) {
           const ga = new Float32Array(w * h);
-          for (let p = 0; p < ga.length; p++) ga[p] = (gImg.data[p * 4 + 3] / 255) * opacity01;
+          for (let p = 0; p < ga.length; p++) ga[p] = (groupPixels[p * 4 + 3] / 255) * opacity01;
           clipBaseAlpha = ga;
           clipBaseVisible = true;
         }
         if (hasFx) {
-          const styled = applyLayerStylesCpu(gImg.data, w, h, layer.styles, fill01, scale);
+          const styled = applyLayerStylesCpu(groupPixels, w, h, layer.styles, fill01, scale);
           gctx.putImageData(new ImageData(new Uint8ClampedArray(styled), w, h), 0, 0);
-        } else if (maskAlpha) {
-          gctx.putImageData(gImg, 0, 0);
+        } else if (maskAlpha || groupHasFilters) {
+          gctx.putImageData(new ImageData(new Uint8ClampedArray(groupPixels), w, h), 0, 0);
         }
         const effOp = hasFx ? opacity01 : opacity01 * fill01;
         this.compositeCanvasOnto(
@@ -1054,28 +1075,19 @@ export class Canvas2DCompositor implements StudioCompositor {
         continue;
       }
 
-      // --- ADJUSTMENT ---
-      if (layer.kind === 'adjustment' && layer.adjustment?.type === 'basic-glow') {
+      // --- ADJUSTMENT (All 15 Phase 3 Adjustments + legacy basic-glow, zero ctx.filter) ---
+      if (layer.kind === 'adjustment' && layer.adjustment) {
         const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, scale);
         const img = ctx.getImageData(0, 0, w, h);
-        applyBasicAdjustmentToPixels(img.data, layer.adjustment, opacity01, maskAlpha, activeClip);
+        applyAdjustmentToRgbaCpu(img.data, w, h, layer.adjustment, {
+          opacity01,
+          blendMode: layer.blendMode,
+          blendIf: activeBlendIf,
+          maskAlpha,
+          clipAlpha: activeClip,
+          scale,
+        });
         ctx.putImageData(img, 0, 0);
-        if ((layer.adjustment.blur ?? 0) > 0) {
-          this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
-          const lctx = this.layerCanvas.getContext('2d')!;
-          lctx.clearRect(0, 0, w, h);
-          lctx.save();
-          if ('filter' in lctx) {
-            lctx.filter = `blur(${(layer.adjustment.blur * scale).toFixed(1)}px)`;
-          }
-          lctx.drawImage(outCanvas, 0, 0);
-          lctx.filter = 'none';
-          lctx.restore();
-          ctx.save();
-          ctx.globalAlpha = opacity01;
-          ctx.drawImage(this.layerCanvas, 0, 0);
-          ctx.restore();
-        }
         if (!layer.clippingMask) {
           const a = new Float32Array(w * h);
           a.fill(opacity01);
@@ -1097,26 +1109,52 @@ export class Canvas2DCompositor implements StudioCompositor {
       this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
       const lctx = this.layerCanvas.getContext('2d')!;
       lctx.clearRect(0, 0, w, h);
-      drawLayerBodyToCanvas2D(lctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, true);
+      const layerHasFilters = hasActiveSmartFilters(layer.smartFilters);
+      drawLayerBodyToCanvas2D(
+        lctx,
+        layer,
+        doc.width,
+        doc.height,
+        tileStore,
+        assetStore,
+        mipLevel,
+        scale,
+        !layerHasFilters
+      );
 
-      // Check if we need pixel readback for clipping base or fx
+      // Check if we need pixel readback for Smart Filters, clipping base, or fx
       const nextIdx = ids.indexOf(id) + 1;
       const nextLayer = nextIdx < ids.length ? doc.layersById[ids[nextIdx]] : null;
       const nextClipsToUs = Boolean(!layer.clippingMask && nextLayer?.clippingMask);
 
-      if (hasFx || nextClipsToUs) {
+      if (layerHasFilters || hasFx || nextClipsToUs) {
         const bodyImg = lctx.getImageData(0, 0, w, h);
+        let workingPixels: Uint8ClampedArray = layerHasFilters
+          ? applySmartFilterStackCpu(bodyImg.data, w, h, layer.smartFilters, scale)
+          : bodyImg.data;
+
+        if (layerHasFilters && layer.mask?.enabled && layer.mask.tileLayerId) {
+          const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, w, h, scale);
+          if (maskAlpha) {
+            for (let p = 0; p < maskAlpha.length; p++) {
+              workingPixels[p * 4 + 3] = clamp255(workingPixels[p * 4 + 3] * maskAlpha[p]);
+            }
+          }
+        }
+
         if (!layer.clippingMask) {
           const baseA = new Float32Array(w * h);
           for (let p = 0; p < baseA.length; p++) {
-            baseA[p] = (bodyImg.data[p * 4 + 3] / 255) * opacity01;
+            baseA[p] = (workingPixels[p * 4 + 3] / 255) * opacity01;
           }
           clipBaseAlpha = baseA;
           clipBaseVisible = true;
         }
         if (hasFx) {
-          const styled = applyLayerStylesCpu(bodyImg.data, w, h, layer.styles, fill01, scale);
+          const styled = applyLayerStylesCpu(workingPixels, w, h, layer.styles, fill01, scale);
           lctx.putImageData(new ImageData(new Uint8ClampedArray(styled), w, h), 0, 0);
+        } else if (layerHasFilters) {
+          lctx.putImageData(new ImageData(new Uint8ClampedArray(workingPixels), w, h), 0, 0);
         }
       } else if (!layer.clippingMask) {
         clipBaseAlpha = null;
@@ -1333,18 +1371,32 @@ export class Canvas2DCompositor implements StudioCompositor {
     const layer = doc.layersById[layerId];
     if (!layer) return out;
     const ctx = out.getContext('2d')!;
-    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, true);
-    if (hasActiveLayerStyles(layer.styles)) {
+    const layerHasFilters = hasActiveSmartFilters(layer.smartFilters);
+    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, !layerHasFilters);
+    if (layerHasFilters || hasActiveLayerStyles(layer.styles)) {
       const img = ctx.getImageData(0, 0, doc.width, doc.height);
-      const styled = applyLayerStylesCpu(
-        img.data,
-        doc.width,
-        doc.height,
-        layer.styles,
-        Math.max(0, Math.min(1, layer.fillOpacity / 100)),
-        1
-      );
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(styled), doc.width, doc.height), 0, 0);
+      let working: Uint8ClampedArray = layerHasFilters
+        ? applySmartFilterStackCpu(img.data, doc.width, doc.height, layer.smartFilters, 1)
+        : img.data;
+      if (layerHasFilters && layer.mask?.enabled && layer.mask.tileLayerId) {
+        const maskAlpha = evaluateLayerMaskAlpha(layer, tileStore, doc.width, doc.height, 1);
+        if (maskAlpha) {
+          for (let p = 0; p < maskAlpha.length; p++) {
+            working[p * 4 + 3] = clamp255(working[p * 4 + 3] * maskAlpha[p]);
+          }
+        }
+      }
+      if (hasActiveLayerStyles(layer.styles)) {
+        working = applyLayerStylesCpu(
+          working,
+          doc.width,
+          doc.height,
+          layer.styles,
+          Math.max(0, Math.min(1, layer.fillOpacity / 100)),
+          1
+        );
+      }
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(working), doc.width, doc.height), 0, 0);
     }
     return out;
   }

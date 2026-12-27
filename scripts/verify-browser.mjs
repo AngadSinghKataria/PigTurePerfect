@@ -321,6 +321,66 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase2-layers-fx.png'), fullPage: false });
   saveShotCopy('studio-phase2-layers-fx.png');
 
+  // PigTure Studio Pro — Phase 3 E2E (15 GPU Adjustment Layers, Curves/Levels Histogram, 3D LUT & Smart Filter Gallery + Verified Screenshot)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.locator('[data-inspector-tab="adjust"]').click();
+  await page.locator('[data-adjustment-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(350);
+
+  // Verify all 15 Adjustment buttons & all 17 Smart Filter gallery cards exist
+  const adjBtnCount = await page.locator('[data-add-adj]').count();
+  if (adjBtnCount < 15) {
+    errors.push(`Studio Phase 3 expected 15 adjustment layer buttons, found ${adjBtnCount}`);
+  }
+  const filterCardCount = await page.locator('[data-add-smart-filter]').count();
+  if (filterCardCount < 17) {
+    errors.push(`Studio Phase 3 expected 17 Smart Filter gallery cards, found ${filterCardCount}`);
+  }
+
+  // Add Levels adjustment layer and verify live RGB Histogram renders
+  await page.locator('[data-add-adj="levels"]').click();
+  await page.locator('[data-live-histogram]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(150);
+
+  // Add Curves adjustment layer, verify interactive cubic spline editor + live histogram, and apply Comic Punch preset
+  await page.locator('[data-add-adj="curves"]').click();
+  await page.locator('[data-curves-editor]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-curve-preset="punchy"]').click();
+  await page.waitForTimeout(150);
+
+  // Attach Smart Filters (Vignette + Unsharp Mask) to the photo layer and verify stack renders
+  await page.locator('[data-add-smart-filter="vignette"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-add-smart-filter="unsharp-mask"]').click();
+  await page.locator('[data-smart-filter-stack]').waitFor({ state: 'visible', timeout: 5000 });
+  const attachedFilters = await page.locator('[data-smart-filter-row]').count();
+  if (attachedFilters !== 2) {
+    errors.push(`Studio Phase 3 expected 2 attached Smart Filters, found ${attachedFilters}`);
+  }
+  // Collapse the expanded filter row and scroll the Color & FX pane slightly so both Curves+RGB Histogram AND Smart Filter Gallery thumbnails are in frame!
+  await page.locator('[data-smart-filter-row]').nth(1).locator('button').nth(1).click();
+  await page.waitForTimeout(300);
+  await page.locator('[data-adjust-scroll-pane]').evaluate((el) => {
+    el.scrollTop = 105;
+  });
+  await page.waitForTimeout(200);
+
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  const studioP3Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (studioP3Overflow) {
+    errors.push('Desktop horizontal overflow on interactive /studio/ (Phase 3 Adjustments + Smart Filters)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase3-adjustments-filters.png'), fullPage: false });
+  saveShotCopy('studio-phase3-adjustments-filters.png');
+
   // PigTure Studio Pro — Phase 4 E2E (Transferable Worker, Selection Suite, Polyline Ants, Color Range & Refine Edge)
   await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
   await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
@@ -1117,6 +1177,18 @@ try {
     }));
     if (proCheck.scrollW > proCheck.innerW + 1) {
       errors.push(`Studio (${vpLabel}) Pro+Split mode horizontal overflow: ${proCheck.scrollW} > ${proCheck.innerW}`);
+    }
+
+    // Phase 3: Verify Color & FX tab (Adjustments + Smart Filter Gallery) has zero overflow on tablet/mobile
+    await vpPage.locator('[data-inspector-tab="adjust"]').click();
+    await vpPage.locator('[data-add-adj="curves"]').click();
+    await vpPage.waitForTimeout(200);
+    const p3VpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (p3VpCheck.scrollW > p3VpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 3 Color & FX tab horizontal overflow: ${p3VpCheck.scrollW} > ${p3VpCheck.innerW}`);
     }
 
     // Phase 4: Verify SelectionOptionsBar + upgraded Cutout tab have zero overflow on tablet/mobile
