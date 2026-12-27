@@ -473,7 +473,7 @@ export const SliceExportTool: React.FC = () => {
       <ImageDropzone
         onImageLoaded={loadSource}
         samplePreset="barn-portrait"
-        sampleLabel="Load Artwork to Slice & Export"
+        sampleLabel="Try Sample Photo"
       />
     );
   }
@@ -484,13 +484,13 @@ export const SliceExportTool: React.FC = () => {
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold">Visual Slicer &amp; Pro Pack</h2>
+          <h2 className="font-display text-lg font-extrabold">Grid Splitter &amp; Icons</h2>
           <button
             type="button"
             onClick={resetSource}
             className="comic-btn comic-btn-white px-2.5 py-1 text-xs"
           >
-            New Image
+            New Pic
           </button>
         </div>
 
@@ -500,14 +500,14 @@ export const SliceExportTool: React.FC = () => {
             onClick={() => switchMode('grid')}
             className={`comic-btn py-2 text-xs ${mode === 'grid' ? 'comic-btn-pink' : 'comic-btn-white'}`}
           >
-            <Grid className="h-3.5 w-3.5" /> Auto-Grid &amp; Guides
+            <Grid className="h-3.5 w-3.5" /> Photo Grid
           </button>
           <button
             type="button"
             onClick={() => switchMode('custom')}
             className={`comic-btn py-2 text-xs ${mode === 'custom' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
           >
-            <Plus className="h-3.5 w-3.5" /> Custom Named Slices
+            <Plus className="h-3.5 w-3.5" /> Custom Boxes
           </button>
         </div>
 
@@ -773,7 +773,7 @@ export const SliceExportTool: React.FC = () => {
           className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
         >
           <Archive className="h-4 w-4" />{' '}
-          {isExporting ? 'Exporting Slices...' : 'Export All Slices as ZIP'}
+          {isExporting ? 'Saving Pieces...' : 'Save All Pieces as ZIP'}
         </button>
 
         {statusMessage && (
@@ -785,7 +785,7 @@ export const SliceExportTool: React.FC = () => {
         {/* Pro Multi-Format Exporter */}
         <div className="space-y-2 border-t-2 border-[#3B1F16]/15 pt-4">
           <p className="font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Pro Multi-Format &amp; Icon Pack Exports
+            1-Click Icon Pack &amp; Pro Formats
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -794,7 +794,7 @@ export const SliceExportTool: React.FC = () => {
               disabled={isExporting}
               className="comic-btn comic-btn-white py-2 text-xs"
             >
-              <Download className="h-3.5 w-3.5" /> Layered PSD
+              <Download className="h-3.5 w-3.5" /> Photoshop PSD
             </button>
             <button
               type="button"
@@ -810,7 +810,7 @@ export const SliceExportTool: React.FC = () => {
               disabled={isExporting}
               className="comic-btn comic-btn-white py-2 text-xs"
             >
-              <Download className="h-3.5 w-3.5" /> High-DPI PDF
+              <Download className="h-3.5 w-3.5" /> Printable PDF
             </button>
             <button
               type="button"
@@ -818,7 +818,7 @@ export const SliceExportTool: React.FC = () => {
               disabled={isExporting}
               className="comic-btn comic-btn-green py-2 text-xs"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Favicon / Icon ZIP
+              <Sparkles className="h-3.5 w-3.5" /> Website Icon Pack
             </button>
           </div>
         </div>
@@ -828,8 +828,8 @@ export const SliceExportTool: React.FC = () => {
       <div className="comic-card bg-white p-4 lg:col-span-7">
         <p className="mb-2 text-xs font-extrabold text-[#5C3629]">
           {mode === 'grid'
-            ? 'Drag any dashed pink guide line to customize row/column slice sizes!'
-            : 'Click and drag on the canvas to draw a custom named slice rectangle, or click a slice to select it!'}
+            ? 'Drag any dashed pink line to adjust your grid squares!'
+            : 'Click and drag on the picture to draw a cutout box, or tap any box to edit it!'}
         </p>
         <div className="checkerboard-bg flex items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] p-3">
           <canvas

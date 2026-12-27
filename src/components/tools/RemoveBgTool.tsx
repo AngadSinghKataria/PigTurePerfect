@@ -143,7 +143,7 @@ export const RemoveBgTool: React.FC = () => {
   const [aiProgress, setAiProgress] = useState(0);
   const [aiMeta, setAiMeta] = useState<{ modelName: string; provider: string; elapsedMs: number; fromCache: boolean } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [statusNote, setStatusNote] = useState<string>('Drop a photo or pick a sample scene to run Studio Precision AI background removal.');
+  const [statusNote, setStatusNote] = useState<string>('Drop a photo or pick a sample below to cut out the background right on your device!');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -244,8 +244,8 @@ export const RemoveBgTool: React.FC = () => {
       setMask(new Uint8Array(chosen));
       setStatusNote(
         nextGuided
-          ? 'Guided Edge Refine ON — full-resolution hair & boundary matting active.'
-          : 'Guided Edge Refine OFF — showing raw neural matte.'
+          ? 'Fine Hair & Fur Polish ON — crisp edges active!'
+          : 'Fine Hair & Fur Polish OFF — showing raw AI cutout.'
       );
       return;
     }
@@ -256,7 +256,7 @@ export const RemoveBgTool: React.FC = () => {
       );
       workingMaskRef.current = refined;
       setMask(new Uint8Array(refined));
-      setStatusNote('Applied full-resolution Color Guided Filter to current mask.');
+      setStatusNote('Applied Fine Hair & Fur edge polish to your cutout!');
     }
   };
 
@@ -509,11 +509,11 @@ export const RemoveBgTool: React.FC = () => {
           </div>
 
           <p className="font-display text-xl font-extrabold text-[#3B1F16]">
-            Drop any portrait, pet, or product photo here!
+            Drop any portrait, pet, or product pic here!
           </p>
           <p className="mt-1 max-w-xl text-sm font-semibold text-[#6B4436]">
-            Studio-grade client-side AI (RMBG-1.4 FP16) + Full-Resolution Hair Guided Filter + Color Decontamination.
-            Model caches locally in your browser — your photos never leave your device.
+            1-click on-device AI keeps fine hair &amp; pet fur super crisp and removes fuzzy color halos.
+            Downloads once into your browser cache — your pics never leave your device!
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
@@ -523,7 +523,7 @@ export const RemoveBgTool: React.FC = () => {
               className="comic-btn comic-btn-primary text-sm"
             >
               <Upload className="h-4 w-4" />
-              Choose Photo
+              Pick a Pic
             </button>
             <button
               type="button"
@@ -537,7 +537,7 @@ export const RemoveBgTool: React.FC = () => {
 
           <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border-2 border-[#3B1F16] bg-[#DCFCE7] px-3 py-1 text-xs font-bold text-[#14532D]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            100% On-Device AI • Zero Server Uploads • Cached Locally After First Run
+            100% Private on Your Device • Zero Uploads • Cached Locally After First Run
           </div>
         </div>
 
@@ -546,10 +546,10 @@ export const RemoveBgTool: React.FC = () => {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-extrabold text-[#3B1F16]">
-                Test Studio Cutout Precision in 1 Click
+                Try a Fun Sample Photo in 1 Click
               </h2>
               <p className="text-xs font-semibold text-[#6B4436]">
-                Real-world challenging scenes: backlit curly hair, fine pet fur, and product edges on textured backdrops.
+                Test it on tricky scenes: curly hair, fluffy pet fur, headphones on a wooden desk, or our cartoon pig!
               </p>
             </div>
             <div className="inline-flex items-center gap-1 rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-1 text-xs font-extrabold">
@@ -607,7 +607,7 @@ export const RemoveBgTool: React.FC = () => {
       {/* Left Studio Controls */}
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-extrabold">Studio Cutout &amp; Matting</h2>
+          <h2 className="font-display text-lg font-extrabold">Cut Out &amp; Polish</h2>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -618,7 +618,7 @@ export const RemoveBgTool: React.FC = () => {
               }}
               className="comic-btn comic-btn-white px-2.5 py-1 text-xs"
             >
-              New Photo
+              New Pic
             </button>
           </div>
         </div>
@@ -627,10 +627,10 @@ export const RemoveBgTool: React.FC = () => {
         <div className="space-y-2.5 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-3.5">
           <div className="flex items-center justify-between">
             <span className="font-display text-xs font-extrabold uppercase text-[#FF5470]">
-              Local Neural AI Model
+              On-Device AI Quality
             </span>
             <span className="rounded-full border border-[#3B1F16] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#3B1F16]">
-              Cached Locally
+              Private &amp; Cached
             </span>
           </div>
 
@@ -649,7 +649,7 @@ export const RemoveBgTool: React.FC = () => {
                 >
                   <div className="font-display text-xs font-extrabold text-[#3B1F16]">{preset.shortLabel}</div>
                   <div className="text-[10px] font-bold text-[#6B4436]">
-                    {q === 'studio' ? 'RMBG-1.4 FP16 · Best Hair' : 'ORMBG · 2× Faster DL'}
+                    {q === 'studio' ? 'Best for hair & fur (RMBG-1.4)' : 'Quicker download (ORMBG)'}
                   </div>
                 </button>
               );
@@ -667,7 +667,7 @@ export const RemoveBgTool: React.FC = () => {
             className="comic-btn comic-btn-primary w-full py-2.5 text-xs disabled:opacity-60"
           >
             <Sparkles className="h-4 w-4" />
-            {aiBusy ? 'Running Local AI...' : `Run ${AI_MODEL_PRESETS[quality].shortLabel} AI Cutout`}
+            {aiBusy ? 'Cutting Out on Your Device...' : `Run ${AI_MODEL_PRESETS[quality].shortLabel} AI Cutout`}
           </button>
         </div>
 
@@ -675,15 +675,15 @@ export const RemoveBgTool: React.FC = () => {
         <div className="space-y-3 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-3.5">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-display text-xs font-extrabold uppercase text-[#FF5470]">
-              <SlidersHorizontal className="h-3.5 w-3.5" /> Edge &amp; Hair Matting
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Polish Edges &amp; Hair
             </span>
           </div>
 
           <label className="flex cursor-pointer items-center justify-between rounded-xl border-2 border-[#3B1F16] bg-white px-3 py-2">
             <div>
-              <div className="text-xs font-extrabold text-[#3B1F16]">Guided Edge Refine &amp; Hair Detail</div>
+              <div className="text-xs font-extrabold text-[#3B1F16]">Fine Hair &amp; Fur Polish (Guided Refine)</div>
               <div className="text-[10px] font-semibold text-[#6B4436]">
-                Full-res Color Guided Filter locks onto fine hair &amp; fur
+                Keeps tiny hair strands, fur, and crisp edges sharp
               </div>
             </div>
             <input
@@ -696,7 +696,7 @@ export const RemoveBgTool: React.FC = () => {
 
           <div>
             <div className="flex items-center justify-between text-xs font-extrabold">
-              <label htmlFor="decontam-slider">Color Decontamination (Defringe)</label>
+              <label htmlFor="decontam-slider">Clean Fuzzy Color Edges (Defringe)</label>
               <span className="text-[#FF5470]">{decontaminate}%</span>
             </div>
             <input
@@ -712,8 +712,8 @@ export const RemoveBgTool: React.FC = () => {
 
           <div>
             <div className="flex items-center justify-between text-xs font-extrabold">
-              <label htmlFor="shift-slider">Edge Shift (Contract / Expand)</label>
-              <span>{contractPx > 0 ? `Contract ${contractPx}px` : contractPx < 0 ? `Expand ${Math.abs(contractPx)}px` : '0px'}</span>
+              <label htmlFor="shift-slider">Shrink / Grow Edge</label>
+              <span>{contractPx > 0 ? `Shrink ${contractPx}px` : contractPx < 0 ? `Grow ${Math.abs(contractPx)}px` : '0px'}</span>
             </div>
             <input
               id="shift-slider"
@@ -728,7 +728,7 @@ export const RemoveBgTool: React.FC = () => {
 
           <div>
             <div className="flex items-center justify-between text-xs font-extrabold">
-              <label htmlFor="feather-slider">Smooth / Feather</label>
+              <label htmlFor="feather-slider">Soft Edges (Feather)</label>
               <span>{featherPx}px</span>
             </div>
             <input
@@ -747,7 +747,7 @@ export const RemoveBgTool: React.FC = () => {
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <label className="font-display text-xs font-extrabold uppercase text-[#FF5470]">
-              Touch-Up Brush &amp; Manual Tools
+              Touch-Up Brushes &amp; Click Tools
             </label>
             <button
               type="button"
@@ -761,10 +761,10 @@ export const RemoveBgTool: React.FC = () => {
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                ['restore', 'Restore Brush', Paintbrush],
+                ['restore', 'Bring Back Brush', Paintbrush],
                 ['erase', 'Erase Brush', Eraser],
                 ['wand', 'Magic Wand', Wand2],
-                ['chroma', 'Chroma Key', Pipette],
+                ['chroma', 'Remove Color', Pipette],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
@@ -783,7 +783,7 @@ export const RemoveBgTool: React.FC = () => {
 
           {tool === 'wand' || tool === 'chroma' ? (
             <div>
-              <label className="text-xs font-extrabold">Color Tolerance: {tolerance}%</label>
+              <label className="text-xs font-extrabold">Color Match Strength: {tolerance}%</label>
               <input
                 type="range"
                 min={5}
@@ -807,7 +807,7 @@ export const RemoveBgTool: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="text-xs font-extrabold">Softness: {brushSoftness}%</label>
+                <label className="text-xs font-extrabold">Edge Softness: {brushSoftness}%</label>
                 <input
                   type="range"
                   min={0}
@@ -824,16 +824,16 @@ export const RemoveBgTool: React.FC = () => {
         {/* Backdrop Replacement Controls */}
         <div className="space-y-2">
           <p className="font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Backdrop Preview &amp; Replacement
+            Preview &amp; Swap Background
           </p>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
             {(
               [
-                ['transparent', 'Checker'],
+                ['transparent', 'Clear'],
                 ['dark', 'Dark'],
                 ['light', 'Light'],
                 ['solid', 'Color'],
-                ['gradient', 'Grad'],
+                ['gradient', 'Blend'],
                 ['image', 'Photo'],
               ] as const
             ).map(([k, lbl]) => (
@@ -877,7 +877,7 @@ export const RemoveBgTool: React.FC = () => {
 
           {bgStyle === 'image' && (
             <label className="comic-btn comic-btn-sky w-full cursor-pointer py-1.5 text-xs">
-              Upload Replacement Photo Backdrop
+              Pick a Background Photo
               <input
                 type="file"
                 accept="image/*"
@@ -901,7 +901,7 @@ export const RemoveBgTool: React.FC = () => {
                 workingMaskRef.current = new Uint8Array(base);
                 setMask(new Uint8Array(base));
                 setHasManualEdits(false);
-                setStatusNote('Reset mask back to AI cutout.');
+                setStatusNote('Reset back to your clean AI cutout.');
               }}
               className="comic-btn comic-btn-white text-xs"
             >
@@ -917,11 +917,11 @@ export const RemoveBgTool: React.FC = () => {
               workingMaskRef.current = full;
               setMask(full);
               setHasManualEdits(true);
-              setStatusNote('Restored full original image.');
+              setStatusNote('Brought back the whole original photo.');
             }}
             className="comic-btn comic-btn-white text-xs"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Restore All
+            <RotateCcw className="h-3.5 w-3.5" /> Undo Cutout
           </button>
           <button
             type="button"
@@ -929,7 +929,7 @@ export const RemoveBgTool: React.FC = () => {
             onClick={handleExport}
             className="comic-btn comic-btn-green flex-1 py-2.5 text-sm disabled:opacity-50"
           >
-            <Download className="h-4 w-4" /> Export PNG
+            <Download className="h-4 w-4" /> Save Cutout PNG
           </button>
         </div>
       </div>
@@ -1049,7 +1049,7 @@ export const RemoveBgTool: React.FC = () => {
           <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] bg-[#FFF9F2] p-6">
             <PigSpinner label={statusNote} progress={aiProgress} />
             <p className="mt-3 max-w-md text-center text-xs font-semibold text-[#6B4436]">
-              100% client-side ONNX neural segmentation. Weights cache in your browser so future cutouts start instantly!
+              Runs 100% privately right on your device — the AI saves to your browser cache so future cutouts start instantly!
             </p>
           </div>
         ) : (

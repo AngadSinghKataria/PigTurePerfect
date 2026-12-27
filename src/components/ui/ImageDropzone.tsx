@@ -18,7 +18,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
   onMultipleFiles,
   multiple = false,
   samplePreset = 'barn-portrait',
-  sampleLabel = 'Try 1-Click Sample Image',
+  sampleLabel = 'Try 1-Click Sample Photo',
   compact = false,
   accept = 'image/*',
 }) => {
@@ -94,10 +94,10 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
       </div>
 
       <p className="font-display text-lg font-bold text-[#3B1F16] md:text-xl">
-        {multiple ? 'Drop one or more images here!' : 'Drop your image right here!'}
+        {multiple ? 'Drop one or more pics right here!' : 'Drop your pic right here!'}
       </p>
       <p className="mt-1 max-w-md text-sm font-semibold text-[#6B4436]">
-        PNG, JPEG, WebP, GIF, BMP — processed 100% locally in your browser. Zero uploads, ever.
+        PNG, JPG, WebP, GIF, BMP — edited right on your device. Zero uploads, ever!
       </p>
 
       <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
@@ -107,7 +107,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
           className="comic-btn comic-btn-primary text-sm"
         >
           <Upload className="h-4 w-4" />
-          Choose {multiple ? 'Image(s)' : 'Image'}
+          Pick {multiple ? 'Pics' : 'a Pic'}
         </button>
 
         <button
@@ -122,7 +122,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
 
       <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border-2 border-[#3B1F16] bg-[#DCFCE7] px-3 py-1 text-xs font-bold text-[#14532D]">
         <ShieldCheck className="h-3.5 w-3.5" />
-        100% On-Device Privacy • Files Never Leave Your Browser
+        100% Private on Your Device • Your Pics Never Leave Your Browser
       </div>
 
       {error && (

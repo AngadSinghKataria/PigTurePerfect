@@ -104,7 +104,7 @@ export async function detectFacesClientSide(
   onStatus?: (msg: string) => void
 ): Promise<{ regions: PrivacyRegion[]; method: 'mediapipe' | 'heuristic' }> {
   try {
-    onStatus?.('Loading local MediaPipe BlazeFace detector...');
+    onStatus?.('Scanning for faces privately on your device...');
     const vision = await import('@mediapipe/tasks-vision');
     const fileset = await vision.FilesetResolver.forVisionTasks(
       'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm'
@@ -137,19 +137,19 @@ export async function detectFacesClientSide(
       .filter((x): x is PrivacyRegion => x !== null);
 
     if (detected.length > 0) {
-      onStatus?.(`Detected ${detected.length} face(s) locally with MediaPipe BlazeFace!`);
+      onStatus?.(`Found ${detected.length} face(s) right on your device! Tap any box to turn it on/off.`);
       return { regions: detected, method: 'mediapipe' };
     }
   } catch {
     // Fall back cleanly to offline heuristic detector
   }
 
-  onStatus?.('Running instant offline face region detector...');
+  onStatus?.('Scanning for faces offline...');
   const fallback = heuristicDetectFaces(canvas);
   onStatus?.(
     fallback.length > 0
-      ? `Found ${fallback.length} face region(s) offline! Click any box to toggle or drag to add more.`
-      : 'No automatic faces found — drag directly on the image to draw manual blur/pig-snout regions.'
+      ? `Found ${fallback.length} face(s)! Tap any box to turn it on/off, or drag to cover more spots.`
+      : 'No faces spotted automatically — drag right on the photo to blur or stick a piggy over any spot!'
   );
   return { regions: fallback, method: 'heuristic' };
 }

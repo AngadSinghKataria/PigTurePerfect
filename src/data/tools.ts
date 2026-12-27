@@ -17,7 +17,11 @@ export type PigVariant =
   | 'slice-export'
   | 'video-gif';
 
-export type ToolCategory = 'Flagship' | 'Transform & Export' | 'Cleanup & Privacy' | 'Color, Paint & Motion';
+export type ToolCategory =
+  | 'Flagship'
+  | 'Resize, Crop & Convert'
+  | 'Cut Out, Erase & Privacy'
+  | 'Filters, Draw, Text & GIFs';
 
 export interface ToolFaq {
   question: string;
@@ -46,50 +50,82 @@ export interface ToolMeta {
   specs: ToolSpec[];
   faqs: ToolFaq[];
   relatedSlugs: string[];
-  samplePreset: 'barn-portrait' | 'pig-cutout' | 'watermarked-landscape' | 'tilted-document' | 'group-portrait' | 'sunset-raw' | 'pixel-pig';
+  samplePreset:
+    | 'barn-portrait'
+    | 'pig-cutout'
+    | 'watermarked-landscape'
+    | 'tilted-document'
+    | 'group-portrait'
+    | 'sunset-raw'
+    | 'pixel-pig';
 }
 
 export const TOOLS: ToolMeta[] = [
   {
     slug: 'studio',
-    name: 'PigTure Studio — Non-Destructive Layer Editor',
+    name: 'PigTure Studio — Edit in Layers (Never Ruin Your Original Pic!)',
     shortName: 'PigTure Studio',
     category: 'Flagship',
-    badge: 'Flagship Studio',
+    badge: 'Edit in Layers',
     accentColor: '#FF5470',
     pigVariant: 'studio',
-    title: 'PigTure Studio — Free Non-Destructive Online Layer Photo Editor (100% Local)',
+    title: 'PigTure Studio — Free Online Photo Editor with Layers (No Sign-Up, 100% Private)',
     description:
-      'Edit images non-destructively with layers, blend modes, masks, selection tools, marching ants, perspective warp, and layered PSD/TIFF/PDF export — 100% locally in your browser with zero uploads.',
-    tagline: 'Layers, blend modes, vector & pixel masks, marching-ants selections, perspective warp, and layered PSD export right in your browser.',
-    comicTip: 'Oink! Every image layer keeps its original full-resolution bitmap so scaling and adjustments never degrade quality!',
+      'Edit photos in layers for free right in your browser! Stack pics, text, stickers, shapes, masks, and color effects without ruining your original photo — and save as PNG, JPG, WebP, PDF, TIFF, or layered PSD with zero uploads.',
+    tagline:
+      'Stack photos, text, shapes, cutouts, and cool color effects on separate layers without ever ruining your original pic — then save as PNG, JPG, or layered PSD.',
+    comicTip:
+      'Oink! Think of layers like clear plastic sheets stacked together — move, hide, or tweak anything without ever messing up your original photo!',
     quickAnswer:
-      'PigTure Studio is a free, 100% client-side non-destructive layer image editor that runs completely in your browser. It supports image, adjustment, vector shape, text, and pattern layers, 16 standard blend modes, pixel and vector masks, marching-ants selection tools (marquee, lasso, pen/bezier, magic wand, subject-aware), 4-corner perspective warp, undo/redo history, and direct export to PNG, JPEG, WebP, layered PSD, TIFF, PDF, or .pigture.json projects — with zero server uploads.',
+      'PigTure Studio is a free, Photoshop-style photo editor that runs 100% privately inside your web browser — no account, no downloads, and zero server uploads. Stack photos, color tweaks, shapes, text, and pattern backgrounds on separate layers, blend them with 16 lighting styles, cut out shapes or subjects with Magic Wand, Lasso, or Curve Pen, tilt any layer with 4-corner warp, and save as PNG, JPG, WebP, PDF, TIFF, layered Photoshop PSD, or a reusable .pigture.json project.',
     howToSteps: [
-      { name: 'Load or start a canvas', text: 'Drop one or more images onto the workspace or click Load Sample to create your base full-resolution image layer.' },
-      { name: 'Build non-destructive layers', text: 'Add Image, Adjustment, Vector Shape, Text, or Pattern layers, adjust opacity and blend modes, and paint on Layer Masks without altering source pixels.' },
-      { name: 'Select and transform precisely', text: 'Use Marquee, Lasso, Pen/Bezier, Magic Wand, or Subject-Aware selection tools with feathering and marching ants, or warp layers with 4-corner perspective.' },
-      { name: 'Export in any format', text: 'Download flattened PNG/JPEG/WebP/TIFF/PDF, a multi-layer Adobe PSD file, or a reusable .pigture.json project file directly from your browser.' },
+      {
+        name: 'Drop in your pic (or try the sample)',
+        text: 'Start with the built-in sample or click Add Photo Layer to drop in as many full-quality pictures as you want.',
+      },
+      {
+        name: 'Stack text, shapes, patterns & glow-ups',
+        text: 'Add Text, Shapes, Color Tweaks, or Pattern layers, change how transparent they are, try blend styles, or paint on a Hide/Reveal mask without touching the original photo.',
+      },
+      {
+        name: 'Cut out or tilt any part',
+        text: 'Pick Rectangle, Circle, Lasso, Shape Cutout, Curve Pen, Magic Wand, or 1-click Select Subject to isolate parts of a pic — or drag 4 corner pins to tilt a photo into 3D.',
+      },
+      {
+        name: 'Save your finished pic or project',
+        text: 'Download a ready-to-share PNG, JPG, WebP, PDF, or TIFF, grab a real multi-layer Photoshop PSD, or save a .pigture.json project to keep editing later.',
+      },
     ],
     specs: [
-      { label: 'Processing', value: '100% Client-Side Canvas 2D + Pure TS (Zero Uploads)' },
-      { label: 'Layer Types', value: 'Image, Adjustment, Vector Shape, Text, Pattern/Fill' },
-      { label: 'Blend Modes', value: '16 Modes (Normal, Multiply, Screen, Overlay, Soft/Hard Light, Color Dodge/Burn, Darken, Lighten, Difference, Exclusion, Hue, Saturation, Color, Luminosity)' },
-      { label: 'Selection & Masks', value: 'Rect, Ellipse, Freehand/Polygonal Lasso, Bezier Path, Magic Wand, Subject-Aware, Layer Masks, Vector Masks' },
-      { label: 'Export Formats', value: 'PNG, JPEG, WebP, Layered PSD (ag-psd), TIFF, PDF, .pigture.json' },
+      { label: 'Privacy', value: '100% private on your device (HTML5 Canvas & JavaScript — zero uploads)' },
+      { label: 'Layer Types', value: 'Photos (full-resolution preserved), Color Adjustments, Shapes, Text, Patterns & Fills' },
+      {
+        label: 'Blend Styles',
+        value:
+          '16 Blend Modes (Normal, Multiply, Screen, Overlay, Soft/Hard Light, Color Dodge/Burn, Darken, Lighten, Difference, Exclusion, Hue, Saturation, Color, Luminosity)',
+      },
+      {
+        label: 'Cutout & Mask Tools',
+        value:
+          'Box, Circle, Freehand Lasso, Shape Cutout (Polygonal), Curve Pen (Bezier), Magic Wand, Select Subject, Paint-to-Hide Masks & Shape Clipping Masks',
+      },
+      { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, and .pigture.json project files' },
     ],
     faqs: [
       {
-        question: 'Does PigTure Studio upload my photos to a server?',
-        answer: 'Never. Every pixel operation, mask, blend mode, and PSD/TIFF export executes strictly inside your browser memory using local JavaScript and HTML5 Canvas.',
+        question: 'Is PigTure Studio really free and private with no sign-up?',
+        answer:
+          'Yes! There is no account, no paywall, and no watermark. Every edit runs right inside your browser tab on your own device, so your photos are never uploaded to any server.',
       },
       {
-        question: 'Can PigTure Studio export a real layered PSD file?',
-        answer: 'Yes. Using the client-side ag-psd encoder, PigTure Studio writes each layer, its name, opacity, visibility, and blend mode into a standards-compliant .psd file.',
+        question: 'What does "edit in layers" mean?',
+        answer:
+          'Each photo, text title, sticker shape, or filter sits on its own separate layer. Because PigTure Studio keeps your full-resolution original pic untouched, you can move, resize, hide, or undo any edit anytime without losing quality.',
       },
       {
-        question: 'How does non-destructive editing work in PigTure Studio?',
-        answer: 'Each image layer preserves its original full-resolution bitmap. Transforms, masks, blend modes, and adjustment layers are composited live on render so you can tweak or revert at any time.',
+        question: 'Can I save a real Photoshop (PSD) file with all my layers intact?',
+        answer:
+          'Yes! Click PSD in the top bar to export a real multi-layer .psd file (powered locally by ag-psd) that preserves your layer names, opacity, visibility, and blend styles.',
       },
     ],
     relatedSlugs: ['color-camera-raw', 'remove-background', 'perspective-transform', 'slice-export'],
@@ -97,39 +133,56 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'resize',
-    name: 'Resize, Upscale & Downscale',
-    shortName: 'Resize & Upscale',
-    category: 'Transform & Export',
-    badge: 'Lanczos-3',
+    name: 'Resize & Enlarge Photos',
+    shortName: 'Resize Photos',
+    category: 'Resize, Crop & Convert',
+    badge: 'Super Sharp',
     accentColor: '#38BDF8',
     pigVariant: 'resize',
-    title: 'Resize, Upscale & Downscale Images Online — Lanczos-3 & Bicubic (100% Local)',
+    title: 'Free Online Image Resizer — Resize, Enlarge & Shrink Photos (100% Private)',
     description:
-      'Resize images accurately in px, %, cm, or inches using Lanczos-3, Bicubic, Bilinear, Progressive Downscale, Nearest-Neighbor pixel art, or Edge-Preserving Upscaling — 100% in your browser.',
-    tagline: 'Precision px, %, cm, and inch sizing with real Lanczos-3, Bicubic, Progressive Downscale, and live before/after loupe.',
-    comicTip: 'Oink! Pick Progressive Downscale for razor-sharp thumbnails, or Nearest-Neighbor to keep pixel art chunky!',
+      'Resize any picture to exact pixels, percent, cm, or inches for Instagram, YouTube, Discord, or printing. Keep photos super sharp or keep pixel art chunky — 100% private on your device with zero uploads.',
+    tagline:
+      'Make photos bigger or smaller for Instagram, YouTube, Discord, or printing — with super sharp photo resizing and a chunky pixel-art mode.',
+    comicTip:
+      'Oink! Pick "Sharp Thumbnail" when shrinking big photos, or "Chunky Pixel Art" to blow up retro game sprites with zero blur!',
     quickAnswer:
-      'Use PigTure Perfect Resize to scale images in pixels, percentages, centimeters, or inches directly in your browser. Choose from six mathematical resampling engines — Lanczos-3, Catmull-Rom Bicubic, Bilinear, Multi-Step Progressive Downscale, Nearest-Neighbor (for pixel art), and Edge-Preserving Sharpened Upscale — and inspect sharpness with a live zoomable before/after loupe.',
+      'PigTure Perfect Resize lets you make any photo bigger or smaller in pixels (px), percent (%), centimeters (cm), or inches (in) right in your browser with zero uploads. Pick one-click sizes for Instagram, YouTube, 4K, or 300 DPI prints, choose from 6 quality modes (Super Sharp Lanczos-3, Smooth Photo Bicubic, Sharp Thumbnail Progressive Downscale, Crisp Enlarge, Fast Smooth, or Chunky Pixel Art), and zoom in with the live magnifying glass before saving as PNG, JPG, or WebP.',
     howToSteps: [
-      { name: 'Upload your image', text: 'Drag and drop any image file or load a sample pixel-art or portrait image.' },
-      { name: 'Pick dimensions or presets', text: 'Enter exact px, %, cm, or in dimensions with optional aspect ratio lock, or click a social/print preset.' },
-      { name: 'Select resampling algorithm', text: 'Choose Lanczos-3, Bicubic, Progressive Downscale, Nearest-Neighbor, or Edge-Preserving Sharpened Upscale.' },
-      { name: 'Inspect with loupe and download', text: 'Hover the zoomable before/after loupe to verify edge crispness, then download as PNG, JPEG, or WebP.' },
+      { name: 'Drop a pic or load a sample', text: 'Drag any photo into the box, or try the built-in Portrait or 64×64 Pixel Art Pig sample.' },
+      {
+        name: 'Pick a size or preset',
+        text: 'Click a quick preset (like Instagram Square, Story, YouTube Thumbnail, or 4×6 Print) or type your own width & height in px, %, cm, or inches.',
+      },
+      {
+        name: 'Choose how sharp you want it',
+        text: 'Keep Super Sharp (Lanczos-3) for everyday photos, pick Sharp Thumbnail for shrinking, Crisp Enlarge for making pics bigger, or Chunky Pixel Art for retro sprites.',
+      },
+      {
+        name: 'Zoom in to check & save',
+        text: 'Hover your mouse over the picture to inspect fine details side-by-side, then download as PNG, JPG, or WebP.',
+      },
     ],
     specs: [
-      { label: 'Units Supported', value: 'Pixels (px), Percent (%), Centimeters (cm), Inches (in) @ custom DPI' },
-      { label: 'Resampling Kernels', value: 'Lanczos-3, Catmull-Rom Bicubic, Bilinear, Progressive Multi-Step, Nearest-Neighbor, Edge-Preserving Upscale' },
-      { label: 'Presets', value: 'Instagram Square/Story, YouTube 1080p/4K, LinkedIn Banner, 4x6 & 8x10 Print @ 300 DPI' },
-      { label: 'Privacy', value: '100% Client-Side Computation — Zero Uploads' },
+      { label: 'Units Supported', value: 'Pixels (px), Percent (%), Centimeters (cm), Inches (in) with custom Print DPI' },
+      {
+        label: 'Resize Quality Modes',
+        value:
+          'Super Sharp (Lanczos-3), Smooth Photo (Catmull-Rom Bicubic), Sharp Thumbnail (Progressive Multi-Step), Crisp Enlarge (Edge-Preserving Sharpen), Fast Smooth (Bilinear), Chunky Pixel Art (Nearest-Neighbor)',
+      },
+      { label: 'Quick Presets', value: 'Instagram Square & Story, YouTube Thumbnail, Full HD 1080p, 4K, 4×6 Print @ 300 DPI, 256px Icon' },
+      { label: 'Privacy', value: '100% private on your device — your pics never leave your browser' },
     ],
     faqs: [
       {
-        question: 'Which resizing algorithm gives the sharpest results?',
-        answer: 'Lanczos-3 and Progressive Multi-Step Downscale produce the crispest photographic downscales, Edge-Preserving Upscale adds adaptive unsharp masking for enlargements, and Nearest-Neighbor preserves sharp edges on pixel art.',
+        question: 'Which resize mode makes my photo look sharpest?',
+        answer:
+          'Use "Super Sharp (Lanczos-3)" or "Sharp Thumbnail" when shrinking photos so text and faces stay crisp. Use "Crisp Enlarge" when making a small photo bigger, and "Chunky Pixel Art" for Minecraft, Roblox, or retro pixel graphics.',
       },
       {
-        question: 'How do centimeters and inches work for print resizing?',
-        answer: 'Enter your target cm or inches along with a DPI value (default 300 DPI for print). PigTure Perfect converts physical dimensions to exact output pixels automatically.',
+        question: 'How do I resize a picture in inches or centimeters for printing?',
+        answer:
+          'Click the IN or CM button, type the print size you want (like 4×6 inches), and keep Print Quality at 300 DPI. PigTure calculates the exact pixel size for sharp printing automatically.',
       },
     ],
     relatedSlugs: ['crop-rotate', 'compress', 'convert', 'slice-export'],
@@ -137,39 +190,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'crop-rotate',
-    name: 'Crop, Rotate & Straighten',
+    name: 'Crop, Rotate & Straighten Photos',
     shortName: 'Crop & Straighten',
-    category: 'Transform & Export',
-    badge: 'Auto-Bounds',
+    category: 'Resize, Crop & Convert',
+    badge: 'No Blank Corners',
     accentColor: '#57CC99',
     pigVariant: 'crop',
-    title: 'Crop, Rotate & Straighten Photos Online — Auto Inner-Bounds (100% Local)',
+    title: 'Free Online Photo Cropper & Straightener — Fix Crooked Horizons (100% Private)',
     description:
-      'Interactive photo cropper with aspect ratio presets, rule-of-thirds and golden-spiral guides, 90° rotate, flip H/V, and precision -45° to +45° straightening with automatic no-blank-triangle crop.',
-    tagline: 'Precision aspect ratios, rule-of-thirds & golden spiral overlays, and horizon straightening with automatic inner-bounds cropping.',
-    comicTip: 'Oink! Drag the Straighten slider and watch PigTure auto-crop the corners so you never get ugly empty triangles!',
+      'Crop photos to Instagram square, TikTok/Story 9:16, YouTube 16:9, or print shapes. Rotate, flip, and straighten crooked pictures automatically with zero empty corner gaps — 100% private in your browser.',
+    tagline:
+      'Trim your pic to any shape (square, story, widescreen, print), flip it, or straighten crooked horizons with zero blank corners.',
+    comicTip:
+      'Oink! Slide the Straighten bar to fix a tilted beach or selfie — I’ll auto-trim the edges so no ugly empty corners appear!',
     quickAnswer:
-      'PigTure Perfect Crop, Rotate & Straighten lets you frame photos with interactive handles, lock standard aspect ratios (1:1, 4:3, 16:9, 9:16, 3:2, Golden Ratio, print sizes), align compositions with Rule of Thirds or Golden Spiral guides, rotate 90° or flip horizontally/vertically, and straighten horizons from -45° to +45° with automatic inner-bounds cropping so zero blank corner triangles appear.',
+      'PigTure Perfect Crop & Straighten lets you trim, rotate, flip, and level any photo right in your browser with zero uploads. Drag the pink corner handles freely or lock popular shapes (1:1 Instagram Square, 9:16 TikTok/Reels, 16:9 YouTube, 4:3, 3:2, Golden Ratio, or 4×6 / 5×7 print), turn on framing grid lines, and straighten tilted horizons from -45° to +45° with automatic corner trimming so zero blank triangles show up.',
     howToSteps: [
-      { name: 'Open an image', text: 'Drop a photo or click Load Sample to display the interactive crop box.' },
-      { name: 'Choose aspect ratio & guide', text: 'Pick Free, 1:1, 16:9, 9:16, 4:3, 3:2, Golden Ratio, or Print sizes, and toggle Rule of Thirds, Golden Spiral, or Diagonal overlays.' },
-      { name: 'Straighten, rotate, or flip', text: 'Rotate in 90° increments, flip H/V, or fine-tune the angle slider (-45° to +45°) with Auto Inner-Bounds enabled.' },
-      { name: 'Export cropped image', text: 'Apply and download your crisp cropped PNG, JPEG, or WebP immediately.' },
+      { name: 'Drop in your photo', text: 'Pick any image from your device or tap Load Sample to try the crop box right away.' },
+      {
+        name: 'Pick a shape (or crop freely)',
+        text: 'Choose Free Crop, 1:1 Square, 9:16 Vertical Story, 16:9 Widescreen, or Print sizes, and drag the pink handles to frame the best part.',
+      },
+      {
+        name: 'Flip, turn, or straighten',
+        text: 'Tap Rotate 90° or Flip, or drag the Straighten slider to level a crooked horizon while Auto-Trim keeps every corner filled.',
+      },
+      { name: 'Save your cropped pic', text: 'Hit Download Crop to save your clean, full-quality PNG right to your device.' },
     ],
     specs: [
-      { label: 'Aspect Presets', value: 'Free, 1:1, 4:3, 16:9, 9:16, 3:2, Golden Ratio (1.618:1), 4x6 & 5x7 Print' },
-      { label: 'Composition Guides', value: 'Rule of Thirds, Golden Spiral, Diagonal, Center Crosshair' },
-      { label: 'Straightening Range', value: '-45° to +45° with exact largest inscribed rectangle auto-crop' },
-      { label: 'Privacy', value: '100% Local Browser Processing' },
+      { label: 'Shape Presets', value: 'Free, 1:1 Square, 4:3, 16:9 Widescreen, 9:16 Vertical Story, 3:2, Golden Ratio (1.618:1), 4×6 & 5×7 Print' },
+      { label: 'Framing Grids', value: 'Rule of Thirds, Golden Spiral, Diagonals, or Off' },
+      { label: 'Horizon Leveler', value: '-45° to +45° tilt with automatic largest inner-bounds crop (zero blank corner triangles)' },
+      { label: 'Privacy', value: '100% private in your browser — zero server uploads' },
     ],
     faqs: [
       {
-        question: 'How does automatic inner-bounds crop prevent blank corners when straightening?',
-        answer: 'When you tilt an image by angle θ, PigTure Perfect solves the exact largest axis-aligned rectangle inscribed inside the rotated image bounds and clamps your crop inside it so zero empty triangles remain.',
+        question: 'How do I straighten a tilted photo without getting blank white corners?',
+        answer:
+          'Leave "Auto-Trim Blank Corners" checked! As you drag the Straighten slider, PigTure automatically zooms and trims to the biggest clean rectangle inside the tilted photo so zero empty corner triangles remain.',
       },
       {
-        question: 'Can I crop to exact print or social media aspect ratios?',
-        answer: 'Yes. Select 1:1 for square posts, 9:16 for vertical stories/reels, 16:9 for widescreen thumbnails, 1.618:1 for Golden Ratio, or 4:6 / 5:7 for print framing.',
+        question: 'Which crop shape should I pick for Instagram, TikTok, or YouTube?',
+        answer:
+          'Pick 1:1 for classic Instagram square posts, 9:16 for TikTok, Reels, and Stories, 16:9 for YouTube thumbnails and desktop wallpapers, or 4×6 / 5×7 for framed prints.',
       },
     ],
     relatedSlugs: ['perspective-transform', 'resize', 'studio', 'slice-export'],
@@ -177,39 +240,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'perspective-transform',
-    name: 'Perspective Warp & Free Transform',
-    shortName: 'Perspective Warp',
-    category: 'Transform & Export',
-    badge: 'Homography 3×3',
+    name: 'Fix Tilted Photos & 3D Angles',
+    shortName: 'Fix Tilted Photos',
+    category: 'Resize, Crop & Convert',
+    badge: 'Flatten & 3D Tilt',
     accentColor: '#FFD23F',
     pigVariant: 'perspective',
-    title: 'Perspective Warp, 4-Corner Deskew & Free Transform Online (100% Local)',
+    title: 'Fix Tilted Photos, Flatten Receipts & 3D Perspective Warp Free Online',
     description:
-      'Flatten skewed documents or apply 3D perspective distortion using interactive 4-point corner pins, real 3×3 projective homography math, bicubic inverse sampling, skew, scale, and rotation.',
-    tagline: 'Interactive 4-corner pinning powered by real projective homography math for crisp document deskewing and 3D warps.',
-    comicTip: 'Oink! Switch to Document Deskew mode and drag the 4 pink pins onto a receipt or poster corners to flatten it flat!',
+      'Straighten sideways photos of whiteboards, homework, posters, and receipts like a scanner — or bend any picture into a cool 3D angle by dragging 4 corners. 100% private on your device.',
+    tagline:
+      'Drag 4 corner pins to flatten crooked whiteboard notes, homework, posters, or receipts — or bend any pic into a fun 3D angle.',
+    comicTip:
+      'Oink! Took an angled pic of class notes, a poster, or a receipt? Drag the 4 yellow pins onto its corners to flatten it flat like a scanner!',
     quickAnswer:
-      'PigTure Perfect Perspective Warp uses a real 3×3 projective homography solver with inverse bilinear/bicubic pixel sampling entirely in your browser. Use Document Deskew mode to pin four corners of a photographed poster, whiteboard, or receipt and flatten it straight, or switch to Free 3D Warp mode to tilt, skew, rotate, and scale images with a live alignment grid.',
+      'PigTure Perfect Fix Tilted Photos lets you flatten crooked photos of documents, homework, whiteboards, posters, and receipts — or tilt any image into a 3D perspective — right in your browser with zero uploads. Drag the 4 yellow corner pins onto the edges of your tilted object in Flatten Document mode to straighten it cleanly, or switch to 3D Tilt mode to bend pictures into custom angles with optional slant, spin, and zoom sliders.',
     howToSteps: [
-      { name: 'Load a photo or tilted document', text: 'Upload a photo of a tilted sign, receipt, or artwork, or load the built-in Tilted Document sample.' },
-      { name: 'Pick Deskew or Free 3D Warp', text: 'Choose Document Deskew to unwrap pinned corners into a clean rectangle, or Free 3D Warp to bend an image into perspective.' },
-      { name: 'Drag the 4 corner pins', text: 'Position the four draggable corner handles and optionally tweak Skew X/Y, Rotation, Scale, and Bicubic sampling.' },
-      { name: 'Render & export', text: 'Preview live with the alignment grid and download your corrected PNG or JPEG locally.' },
+      {
+        name: 'Drop a tilted photo (or load the sample)',
+        text: 'Upload a sideways photo of a page, poster, whiteboard, or receipt, or click Load Tilted Receipt Sample.',
+      },
+      {
+        name: 'Pick Flatten Document or 3D Tilt',
+        text: 'Use Flatten Document to turn a crooked page into a straight scan, or pick 3D Tilt to angle your photo for mockups and edits.',
+      },
+      {
+        name: 'Drag the 4 yellow corner pins',
+        text: 'Place TL, TR, BR, and BL onto the four corners of your subject, and tweak Slant, Spin, or Zoom if you like.',
+      },
+      { name: 'Save your fixed pic', text: 'Check the live result on the right and click Save Full-Size PNG.' },
     ],
     specs: [
-      { label: 'Math Engine', value: '8-DOF Direct Linear Transform (DLT) 3×3 Homography Matrix' },
-      { label: 'Pixel Sampling', value: 'Inverse Mapping with Bilinear or Catmull-Rom Bicubic Interpolation' },
-      { label: 'Modes', value: 'Document Deskew/Flatten + Free 3D Perspective Distortion' },
-      { label: 'Extra Controls', value: 'Skew X/Y, Rotation, Scale, Toggleable Alignment Grid' },
+      { label: 'Two Modes', value: 'Flatten Crooked Document/Photo + Free 3D Tilt & Warp' },
+      { label: 'Under the Hood', value: 'Real 3×3 projective homography math (8-DOF DLT) with inverse pixel mapping' },
+      { label: 'Smoothness', value: 'Smooth (Bicubic) or Fast (Bilinear) pixel sampling' },
+      { label: 'Extra Tweaks', value: 'Slant Left/Right, Slant Up/Down, Spin (Rotation), Zoom (Scale), and Grid Overlay' },
     ],
     faqs: [
       {
-        question: 'What is the difference between Document Deskew and Free 3D Warp?',
-        answer: 'Document Deskew maps the quadrilateral you outline on the source photo onto a clean rectangular output (ideal for whiteboards, posters, and receipts). Free 3D Warp projects the whole rectangular source into the quadrilateral shape you drag.',
+        question: 'How do I flatten a crooked photo of a receipt, homework page, or whiteboard?',
+        answer:
+          'Stay on "Flatten Document" mode, drag the 4 yellow pins (TL, TR, BR, BL) right onto the 4 corners of the paper or whiteboard, and watch the live preview snap into a clean, straight rectangle.',
       },
       {
-        question: 'Why does inverse homography look sharper than forward warping?',
-        answer: 'Inverse mapping iterates over every pixel in the destination canvas and samples the exact subpixel coordinate in the source using bilinear or bicubic interpolation, eliminating holes and moiré artifacts.',
+        question: 'What is the difference between Flatten Document and 3D Tilt?',
+        answer:
+          'Flatten Document straightens something that was photographed at an angle so it looks flat and head-on. 3D Tilt does the opposite — it takes a flat photo and bends it into whatever 3D shape you drag the corners into.',
       },
     ],
     relatedSlugs: ['crop-rotate', 'studio', 'resize', 'convert'],
@@ -217,39 +293,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'convert',
-    name: 'Image Format Converter (Single & Batch)',
-    shortName: 'Format Converter',
-    category: 'Transform & Export',
+    name: 'Convert Image Formats (PNG, JPG, WebP, PDF & More)',
+    shortName: 'Convert Formats',
+    category: 'Resize, Crop & Convert',
     badge: '10 Formats + ZIP',
     accentColor: '#A78BFA',
     pigVariant: 'convert',
-    title: 'Free Image Format Converter — PNG, JPEG, WebP, BMP, ICO, GIF, TIFF, PDF, PSD, SVG (100% Local)',
+    title: 'Free Online Image Converter — PNG to JPG, WebP, GIF, PDF, PSD, TIFF, SVG & ICO',
     description:
-      'Convert single or batch images between PNG, JPEG, WebP, BMP, ICO, GIF, TIFF, PDF, PSD, and SVG completely inside your browser with instant ZIP download and zero server uploads.',
-    tagline: 'Convert between 10 pro formats — including real TIFF, PDF, PSD, ICO, BMP, and posterized SVG — in single or batch ZIP mode.',
-    comicTip: 'Oink! Drop 20 files at once and export them all together as a tidy ZIP archive without a single byte leaving your computer!',
+      'Convert one photo or a whole folder between PNG, JPG, WebP, GIF, PDF, PSD, TIFF, BMP, ICO, and SVG right in your browser. Download everything in one ZIP — free, fast, and 100% private.',
+    tagline:
+      'Switch between PNG, JPG, WebP, GIF, PDF, Photoshop PSD, TIFF, SVG, BMP, and ICO — for 1 pic or a whole folder at once with 1-click ZIP download.',
+    comicTip:
+      'Oink! Drop 20 pics at once, pick your new file type (like JPG, PNG, WebP, or PDF), and grab them all in one tidy ZIP!',
     quickAnswer:
-      'PigTure Perfect Format Converter transforms images locally in your browser across 10 formats: PNG, JPEG, WebP, 32-bit BMP, multi-size ICO, GIF (gifenc), TIFF (UTIF), PDF (jsPDF), PSD (ag-psd), and SVG (embedded or posterized vector trace). Convert one image or drop an entire batch and download everything in a single ZIP archive.',
+      'PigTure Perfect Format Converter turns one image or a whole batch into 10 formats completely inside your browser with zero uploads: PNG, JPG (JPEG), WebP, GIF, PDF, Photoshop PSD, print TIFF, 32-bit BMP, website ICO, and SVG (traced shapes or wrapped image). Drop as many files as you want, pick your target format, convert them locally in seconds, and save each file or one neat ZIP folder.',
     howToSteps: [
-      { name: 'Drop one or many images', text: 'Select or drag any number of PNG, JPEG, WebP, GIF, BMP, TIFF, or PSD images into the converter queue.' },
-      { name: 'Pick your target format', text: 'Choose PNG, JPEG, WebP, BMP, ICO, GIF, TIFF, PDF, PSD, or SVG, and tune quality or SVG trace options.' },
-      { name: 'Convert locally in parallel', text: 'Click Convert All to run pure client-side encoders with live progress and output file sizes.' },
-      { name: 'Download single files or ZIP', text: 'Save individual converted files or grab the entire batch in one ZIP download.' },
+      {
+        name: 'Drop one pic or a whole batch',
+        text: 'Pick any PNG, JPG, WebP, GIF, BMP, TIFF, or PSD files from your phone or computer.',
+      },
+      {
+        name: 'Pick your new format',
+        text: 'Tap PNG, JPG, WebP, GIF, PDF, PSD, TIFF, BMP, ICO, or SVG — and adjust quality or SVG color count if you want.',
+      },
+      { name: 'Click Convert', text: 'PigTure converts every file right on your device and shows the exact new file size.' },
+      { name: 'Save one by one or as a ZIP', text: 'Download individual files or click Download All as ZIP to grab the whole batch.' },
     ],
     specs: [
-      { label: 'Output Formats', value: 'PNG, JPEG, WebP, BMP, ICO, GIF, TIFF, PDF, PSD, SVG' },
-      { label: 'Pro Encoders', value: 'ag-psd (PSD), UTIF (TIFF), jsPDF (PDF), gifenc (GIF), Native BMP/ICO, Posterized SVG' },
-      { label: 'Batch Support', value: 'Multi-file queue with 1-click JSZip archive export' },
-      { label: 'Privacy', value: '100% Client-Side — No File Limits or Server Uploads' },
+      { label: '10 Output Formats', value: 'PNG, JPG (JPEG), WebP, BMP, ICO, GIF, TIFF, PDF, PSD, SVG' },
+      {
+        label: 'Under the Hood',
+        value: 'Runs real local encoders in browser: ag-psd (PSD), UTIF (TIFF), jsPDF (PDF), gifenc (GIF), Native BMP/ICO, Color-Traced SVG',
+      },
+      { label: 'Batch Mode', value: 'Convert multiple pics at once + 1-click JSZip download' },
+      { label: 'Privacy', value: '100% private on your device — no file caps, no server uploads' },
     ],
     faqs: [
       {
-        question: 'Can this tool convert images to real PSD, TIFF, and PDF files without a backend?',
-        answer: 'Yes. PigTure Perfect runs ag-psd, UTIF, and jsPDF directly in JavaScript inside your browser to generate valid binary .psd, .tif, and .pdf files offline.',
+        question: 'How do I convert PNG to JPG or WebP to PNG for free without uploading?',
+        answer:
+          'Drop your PNG or WebP files into the converter, click JPG or PNG, hit Convert, and save! Everything runs right in your browser tab, so nothing is ever sent to a server.',
       },
       {
-        question: 'How does SVG conversion work?',
-        answer: 'You can choose between a Posterized Vector Trace (quantizes colors into crisp editable SVG vector shapes) or an Embedded SVG Container for sharp scalable wrapping.',
+        question: 'Can this really save real PDF, Photoshop PSD, and SVG files offline?',
+        answer:
+          'Yes! PigTure runs real local file writers right inside your browser to create valid .pdf, .psd, .tif, .ico, and .svg files — even if your Wi-Fi turns off.',
       },
     ],
     relatedSlugs: ['compress', 'slice-export', 'resize', 'studio'],
@@ -257,39 +346,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'compress',
-    name: 'Image Compressor & Target KB Optimizer',
-    shortName: 'Image Compressor',
-    category: 'Transform & Export',
-    badge: 'Target KB Search',
+    name: 'Shrink File Size (Pick Your Exact Size)',
+    shortName: 'Shrink File Size',
+    category: 'Resize, Crop & Convert',
+    badge: 'Pick Exact Size',
     accentColor: '#FF85B3',
     pigVariant: 'compress',
-    title: 'Compress Images Online to Exact KB Size — PNG Quantizer, JPEG, WebP (100% Local)',
+    title: 'Free Image Compressor — Shrink Photo File Size to Exact KB (Discord, Email & Forms)',
     description:
-      'Shrink PNG, JPEG, and WebP images with a quality slider or exact target file size (KB) binary-search optimizer, real PNG palette quantization, EXIF stripping, split visual preview, and batch ZIP export.',
-    tagline: 'Hit exact KB file limits with binary-search compression, real UPNG palette quantization, EXIF scrubbing, and batch ZIP.',
-    comicTip: 'Oink! Need a photo under 200 KB for a form? Type 200 in Target KB and let our binary search find the sharpest fit!',
+      'Make PNG, JPG, and WebP pictures smaller without looking fuzzy. Use the quality slider or type an exact size limit (like 100 KB or 200 KB) for Discord, email, or upload forms — 100% private on your device.',
+    tagline:
+      'Shrink big photos for Discord, email, or strict upload limits — pick a quality slider or type an exact KB limit, and strip hidden photo info.',
+    comicTip:
+      'Oink! Need a pic under 200 KB for an upload form or Discord? Tap "Pick Exact Size", type 200, and I’ll find the sharpest fit automatically!',
     quickAnswer:
-      'PigTure Perfect Image Compressor shrinks JPEG, WebP, and PNG images directly in your browser. Use either manual quality control or the automatic Target KB binary-search optimizer, enable real PNG color-palette quantization (via UPNG), strip EXIF metadata automatically, compare visual quality with a live split-screen slider, and batch-compress multiple files to a ZIP archive.',
+      'PigTure Perfect Shrink File Size compresses JPG, WebP, and PNG images right in your browser with zero uploads. Slide the quality bar yourself or switch to Pick Exact Size (Target KB) to hit strict limits like 50 KB, 100 KB, or 200 KB for Discord, email, job portals, or school forms. It also removes hidden photo details (like GPS location and camera info), shows a live Before/After slider, and supports batch ZIP downloads.',
     howToSteps: [
-      { name: 'Upload one or more images', text: 'Drop single or batch images to inspect their original dimensions and exact byte size.' },
-      { name: 'Choose Quality or Target KB mode', text: 'Dial a quality percentage or enter a target file size in KB (such as 100 KB or 250 KB) for automatic binary-search optimization.' },
-      { name: 'Pick format & PNG quantization', text: 'Export as WebP, JPEG, or quantized PNG (16–256 palette colors) with automatic EXIF metadata removal.' },
-      { name: 'Inspect split preview & save', text: 'Drag the live Before/After split slider to verify quality, check exact % savings, and download individual files or a batch ZIP.' },
+      { name: 'Drop one or more photos', text: 'Add any big PNG, JPG, or WebP picture to see its starting file size right away.' },
+      {
+        name: 'Choose Quality Slider or Pick Exact Size',
+        text: 'Drag the quality slider, or click Pick Exact Size and type a limit like 100 KB or 200 KB so PigTure auto-finds the sharpest version that fits.',
+      },
+      {
+        name: 'Pick WebP, JPG, or Smart PNG',
+        text: 'WebP and JPG give the tiniest photo sizes, while Smart PNG shrinks graphics & screenshots cleanly — and hidden GPS/camera info is wiped automatically.',
+      },
+      {
+        name: 'Compare Before/After & save',
+        text: 'Slide the middle handle to verify it still looks awesome, check how much space you saved, and download your pic (or a batch ZIP).',
+      },
     ],
     specs: [
-      { label: 'Target Size Mode', value: 'Automatic Binary-Search Quality / Palette Optimizer to hit exact KB budget' },
-      { label: 'PNG Quantization', value: 'True Indexed Palette Quantization via UPNG (16 to 256 colors or lossless)' },
-      { label: 'Metadata Privacy', value: 'Automatic EXIF, GPS & Camera Tag Stripping via Clean Canvas Re-encode' },
-      { label: 'Batch Export', value: 'Multi-file compression with savings telemetry + 1-click ZIP download' },
+      { label: 'Exact Size Finder', value: 'Automatic Target-KB binary search picks the highest quality that stays under your KB budget' },
+      { label: 'Smart PNG Shrinking', value: 'True indexed color palette compression (UPNG, 16–256 colors) for tiny crisp PNGs' },
+      { label: 'Hidden Info Cleanup', value: 'Removes EXIF metadata (GPS location, phone/camera model, timestamps) on export' },
+      { label: 'Batch Support', value: 'Shrink multiple photos at once with exact % savings + 1-click ZIP download' },
     ],
     faqs: [
       {
-        question: 'How does the Target File Size (KB) optimizer work?',
-        answer: 'PigTure Perfect runs a fast client-side binary search across encoder quality levels (or PNG palette sizes) to find the highest visual quality that stays under your specified KB limit.',
+        question: 'How do I make a picture smaller for Discord, email, or an upload form?',
+        answer:
+          'Drop your image in, pick WebP or JPG, tap "Pick Exact Size (KB)", and type your max limit (like 100 KB or 200 KB). PigTure automatically tests quality levels in milliseconds to give you the sharpest pic that fits under the limit.',
       },
       {
-        question: 'Does compressing remove EXIF location data from my photos?',
-        answer: 'Yes. Re-encoding through the local canvas strips GPS coordinates, camera serial numbers, and embedded EXIF headers by default.',
+        question: 'Does shrinking my photo remove hidden location and camera info?',
+        answer:
+          'Yes! Keeping "Remove hidden photo info" checked automatically strips EXIF tags like GPS location, phone model, and camera serial numbers before saving.',
       },
     ],
     relatedSlugs: ['convert', 'resize', 'blur-faces', 'slice-export'],
@@ -297,39 +399,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'remove-background',
-    name: 'Remove Background (AI + Precision Tools)',
+    name: 'Remove Background from Photos',
     shortName: 'Remove Background',
-    category: 'Cleanup & Privacy',
-    badge: 'Local AI + Wand',
+    category: 'Cut Out, Erase & Privacy',
+    badge: '1-Click AI Hair Cutout',
     accentColor: '#38BDF8',
     pigVariant: 'remove-bg',
-    title: 'Free Local AI Background Remover — Studio Matting, Hair Detail & Defringe',
+    title: 'Free Background Remover — Cut Out Hair, Pets & Products Online Without Uploading (100% Private)',
     description:
-      'Remove image backgrounds 100% locally in your browser with studio-grade neural segmentation (RMBG-1.4 FP16), full-resolution Color Guided Filter hair matting, Foreground Color Decontamination, Before/After split inspection, and Restore/Erase brushes.',
-    tagline: 'Studio-precision local AI cutouts with full-resolution hair matting, halo-free color decontamination, Before/After split view, and touch-up brushes.',
-    comicTip: 'Oink! Run Studio Precision AI for backlit hair, fur, or products — then flip between Dark and Light backdrops to inspect crisp, halo-free edges!',
+      'Remove backgrounds from portraits, fluffy pets, memes, and product photos free in your browser! Studio-grade on-device AI keeps fine hair & fur crisp, removes color halos, includes Before/After split view, and swaps in fun new backdrops with zero uploads.',
+    tagline:
+      'Cut out people, fluffy pets, stickers, or products in 1 click with crisp hair & fur detail — then check Before/After or drop in a fun new background.',
+    comicTip:
+      'Oink! Try Studio AI on tricky hair, pet fur, or products — then flip between Dark and Light backdrops to check your crisp, halo-free edges!',
     quickAnswer:
-      'PigTure Perfect Remove Background runs studio-grade neural segmentation (RMBG-1.4 FP16 or Fast ORMBG) 100% locally in your browser via WebGPU/WASM with browser-cached weights, paired with a full-resolution Color Guided Filter for fine hair/fur edges, multi-scale Foreground Color Decontamination to eliminate edge halos, Before/After split inspection, zoomable Restore/Erase touch-up brushes, Magic Wand/Chroma Key, and instant backdrop swaps.',
+      'PigTure Perfect Remove Background runs studio-grade AI cutout models (RMBG-1.4 FP16 and Fast ORMBG, cached locally in your browser) 100% privately on your own device with zero server uploads. It automatically keeps tricky hair and pet fur crisp with full-resolution Guided Edge Refine, removes leftover background color halos (Color Decontamination), lets you inspect results with a Before/After split slider on Checkerboard, Dark, or Light backdrops, touch up with Bring Back/Erase brushes or Magic Wand, and save a clear PNG sticker or swap in a new backdrop.',
     howToSteps: [
-      { name: 'Drop a photo or pick a sample', text: 'Load any portrait, pet, or product photo — or try a 1-click realistic sample scene.' },
-      { name: 'Run Studio Precision AI', text: 'Local RMBG-1.4 FP16 neural segmentation downloads once into browser cache and isolates the subject with full-resolution Color Guided Filter matting.' },
-      { name: 'Inspect & refine edges', text: 'Check Before/After split on Checkerboard, Dark, and Light backdrops, tune Color Decontamination or Edge Shift, and polish details with zoomable Restore/Erase brushes.' },
-      { name: 'Replace backdrop & export', text: 'Export a crisp transparent PNG or composite onto solid colors, gradients, polka patterns, or a custom photo.' },
+      { name: 'Drop a photo or try a realistic sample', text: 'Pick any portrait, pet, or product photo — or tap one of our 1-click sample scenes (Portrait + Hair, Fluffy Pet, Studio Product, or Cartoon Pig).' },
+      {
+        name: 'Cut out the background automatically',
+        text: 'Our on-device AI downloads once into browser cache and cuts out your subject automatically — keeping fine hair, fur, and sharp edges intact.',
+      },
+      {
+        name: 'Inspect edges & touch up',
+        text: 'Slide Before/After Split, test your cutout on Dark or Light backgrounds, tune Clean Fuzzy Color Edges or Soft Edges, and polish spots with Bring Back & Erase brushes.',
+      },
+      {
+        name: 'Keep it clear or swap the backdrop',
+        text: 'Save a transparent PNG sticker, or drop your cutout onto a solid color, color blend, or your own custom background photo.',
+      },
     ],
     specs: [
-      { label: 'Neural AI Engine', value: 'Studio Precision RMBG-1.4 FP16 (1024×1024) + Fast ORMBG via local WebGPU/WASM (cached in browser)' },
-      { label: 'Edge Matting', value: 'Full-Resolution O(N) Color Guided Filter (He et al.) for fine hair, fur, and crisp borders' },
-      { label: 'Halo Removal', value: 'Multi-Scale Foreground Color Decontamination (Color Unmixing) + Octagonal Edge Shift & Feather' },
-      { label: 'Inspect & Touch-Up', value: 'Interactive Before/After Split, Dark/Light/Checker/Photo Backdrops, Zoomable Restore/Erase Brushes, Magic Wand & Chroma Key' },
+      { label: 'On-Device AI Engine', value: 'Studio Precision RMBG-1.4 FP16 (1024×1024) + Fast ORMBG via local WebGPU/WASM (cached in browser after first run)' },
+      { label: 'Fine Hair & Fur Polish', value: 'Full-Resolution O(N) Color Guided Filter (He et al.) locks onto fine hair strands, pet fur, and crisp borders' },
+      { label: 'Halo Cleanup', value: 'Multi-Scale Foreground Color Decontamination (Clean Fuzzy Color Edges) + Shrink/Grow Edge Shift & Feather' },
+      { label: 'Inspect & Touch-Up', value: 'Before/After Split View, Dark/Light/Checker/Color/Gradient/Photo Backdrops, Zoomable Bring Back & Erase Brushes, Magic Wand & Remove Color' },
     ],
     faqs: [
       {
-        question: 'Does the AI background remover send my image to the cloud?',
-        answer: 'No. The ONNX neural model weights download once into your browser cache and run 100% locally via WebGPU or single-threaded WebAssembly. Your photos never leave your device.',
+        question: 'How do I remove a background from a photo free without uploading it?',
+        answer:
+          'Drop your picture into PigTure Perfect and let the on-device AI cut it out automatically! The AI weights download once into your browser cache and run 100% locally via WebGPU or WebAssembly — your photo never leaves your device.',
       },
       {
-        question: 'How do I remove colored halos around hair or fur on dark backgrounds?',
-        answer: 'Guided Edge Refine and Color Decontamination (85% default) automatically unmix background color bleed from semi-transparent hair and fur strands. Switch the preview backdrop between Dark and Light to verify zero fringe.',
+        question: 'How do I fix leftover color halos around hair or pet fur?',
+        answer:
+          'Keep "Fine Hair & Fur Polish (Guided Refine)" checked and leave "Clean Fuzzy Color Edges (Decontamination)" turned up (85% default). Switch the preview between Dark and Light backdrops to verify clean, halo-free edges.',
       },
     ],
     relatedSlugs: ['studio', 'blur-faces', 'add-watermark', 'remove-watermark'],
@@ -337,39 +452,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'add-watermark',
-    name: 'Add Watermark (Text, Logo & Tiled)',
+    name: 'Add Watermark (Text or Logo)',
     shortName: 'Add Watermark',
-    category: 'Cleanup & Privacy',
-    badge: 'Single & Batch',
+    category: 'Cut Out, Erase & Privacy',
+    badge: '1 Pic or Batch',
     accentColor: '#FFD23F',
     pigVariant: 'add-watermark',
-    title: 'Add Text or Logo Watermark to Photos Online — Single, Tiled & Batch ZIP (100% Local)',
+    title: 'Add Text or Logo Watermark to Photos Free Online — Single, Tiled & Batch ZIP',
     description:
-      'Stamp custom text or logo watermarks onto images locally in your browser with 9-point anchor placement, drag positioning, diagonal/grid tiling, opacity, rotation, blend modes, shadows, and batch ZIP export.',
-    tagline: 'Stamp crisp text or custom logo watermarks with 9-point anchoring, diagonal tiling, blend modes, and batch ZIP export.',
-    comicTip: 'Oink! Switch to Diagonal Tiled mode with 25% opacity and Overlay blend to protect proofs while keeping photos clear!',
+      'Protect your art, memes, and photos with custom text or logo watermarks right in your browser. Drag it anywhere, repeat it across the whole image, or watermark a whole folder at once — 100% private.',
+    tagline:
+      'Stamp your name, @handle, or logo onto one photo or a whole batch — drag it anywhere or repeat it diagonally across the picture.',
+    comicTip:
+      'Oink! Try "Repeat Diagonal" at 25% see-through with Overlay style to protect your art or previews while keeping photos crystal clear!',
     quickAnswer:
-      'PigTure Perfect Add Watermark stamps custom text or uploaded PNG/SVG logo watermarks onto single images or entire photo batches locally in your browser. Choose 9-point anchor alignment or drag placement, switch to full-canvas diagonal or grid tiling, customize opacity, rotation, scale, blend mode, font outline, and comic drop shadow, and export as individual files or a batch ZIP.',
+      'PigTure Perfect Add Watermark stamps your custom text, @handle, or PNG/SVG logo onto one picture or a whole batch right in your browser with zero uploads. Drag your watermark anywhere on the photo, snap it to any of 9 spots (corners, edges, center), or repeat it in a diagonal or grid pattern, customize size, angle, see-through strength, outline, and shadow, and download single PNGs or a batch ZIP.',
     howToSteps: [
-      { name: 'Add photos to watermark', text: 'Drop one image or multiple photos for batch watermarking, or load a sample scene.' },
-      { name: 'Configure text or logo stamp', text: 'Enter watermark text with custom font, outline, and drop shadow, or upload your transparent PNG/SVG logo.' },
-      { name: 'Pick placement or tiling', text: 'Snap to any of 9 anchors, drag freely on the canvas, or enable Diagonal / Grid Tiled Pattern with spacing & rotation.' },
-      { name: 'Export single or batch ZIP', text: 'Adjust opacity and blend mode, then download your watermarked image or a ZIP of the whole batch.' },
+      { name: 'Drop one photo or a whole folder', text: 'Pick one pic or multiple photos to watermark them all with the exact same style.' },
+      {
+        name: 'Type your text or upload a logo',
+        text: 'Add your name or @handle with custom colors, outlines, and drop shadow — or switch to Logo Image to upload a transparent PNG/SVG.',
+      },
+      {
+        name: 'Place it once or repeat across the photo',
+        text: 'Drag directly on the picture, tap a corner button, or switch on Repeat Diagonally / Repeat Grid.',
+      },
+      { name: 'Save your watermarked pics', text: 'Dial See-Through (Opacity) and Angle, then download your PNG or a 1-click Batch ZIP.' },
     ],
     specs: [
-      { label: 'Watermark Types', value: 'Custom Text (outline, drop-shadow, fonts) + Uploaded Image/Logo' },
-      { label: 'Placement Modes', value: '9-Point Anchor Grid, Direct Canvas Drag, Diagonal Tile, Grid Tile' },
-      { label: 'Compositing', value: 'Opacity, Rotation (-180° to +180°), Scale, Blend Modes (Normal, Overlay, Multiply, Screen, Soft Light)' },
-      { label: 'Batch Support', value: 'Apply identical watermark settings across multiple images + 1-click ZIP' },
+      { label: 'Stamp Types', value: 'Custom Text (fonts, color fill, outline, shadow) + Transparent PNG/SVG Logo' },
+      { label: 'Placement', value: 'Drag anywhere, 9-spot snap grid, Diagonal Repeat pattern, or Grid Repeat pattern' },
+      { label: 'Style Controls', value: 'See-Through (Opacity), Tilt Angle (-180° to +180°), Size, and 5 Blend Styles' },
+      { label: 'Batch Export', value: 'Apply the same watermark to many photos at once + 1-click ZIP download' },
     ],
     faqs: [
       {
-        question: 'Can I watermark 50 photos at once with my logo?',
-        answer: 'Yes. Drop all your photos into the batch queue, configure your logo or text once on the live preview, and click Export Batch ZIP to process every image locally.',
+        question: 'Can I add my @handle or logo to 50 photos at once?',
+        answer:
+          'Yes! Drop all your photos in at once (or click Add More Photos), style your watermark on the live preview, and click Save All as ZIP to watermark the whole batch locally.',
       },
       {
-        question: 'Are my confidential client proofs uploaded anywhere?',
-        answer: 'Never. All compositing happens inside your browser tab with zero network transfers.',
+        question: 'Do my artwork or private client proofs get uploaded anywhere?',
+        answer:
+          'Never! Your images stay 100% inside your browser tab on your own device with zero uploads.',
       },
     ],
     relatedSlugs: ['remove-watermark', 'compress', 'convert', 'text-fonts'],
@@ -377,39 +502,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'remove-watermark',
-    name: 'Remove Watermark & Content-Aware Eraser',
-    shortName: 'Remove Watermark',
-    category: 'Cleanup & Privacy',
-    badge: 'Telea Inpaint',
+    name: 'Magic Eraser & Smart Fill',
+    shortName: 'Magic Eraser',
+    category: 'Cut Out, Erase & Privacy',
+    badge: 'Erase & Smart Fill',
     accentColor: '#FF5470',
     pigVariant: 'remove-watermark',
-    title: 'Remove Watermarks & Unwanted Objects Online — Local Content-Aware Inpainting',
+    title: 'Free Magic Eraser Online — Remove Watermarks, Text, Dates & Photobombers',
     description:
-      'Erase watermarks, timestamps, text stamps, and unwanted objects completely locally in your browser using Fast Marching Method (Telea) & patch-based content-aware inpainting, Clone Stamp, and split before/after preview.',
-    tagline: 'Brush or box over watermarks, dates, and blemishes to fill them seamlessly with local Telea & patch-based inpainting.',
-    comicTip: 'Oink! Paint just slightly wider than the watermark text, then click Magic Fill — or use Clone Stamp (Alt+Click) for detailed textures!',
+      'Erase logos, date stamps, unwanted text, or photobombers like magic! Brush or draw a box over anything you want gone and fill the background cleanly — 100% private in your browser.',
+    tagline:
+      'Erase logos, date stamps, text, or photobombers like magic — just brush or draw a box over it and watch the background fill right back in.',
+    comicTip:
+      'Oink! Paint just a tiny bit wider than the text or object you want gone, then hit "Magic Fill" — poof, it vanishes!',
     quickAnswer:
-      'PigTure Perfect Remove Watermark runs real Fast Marching Method (Telea) and Patch-Based Exemplar content-aware inpainting completely inside your browser. Paint over watermarks, date stamps, or distractions with a brush or rectangle tool, reconstruct the area seamlessly from surrounding pixels, refine textured regions with the Clone Stamp tool, and verify results with a split Before/After slider.',
+      'PigTure Perfect Magic Eraser removes unwanted text, date stamps, logos, wires, and photobombers completely inside your browser with zero uploads. Paint over the spot with Erase Brush or draw a quick Box Select, click Magic Fill to rebuild the background seamlessly (using Smooth Fill / Telea or Texture Match / Patch Exemplar), touch up details with Spot Fixer or Clone Stamp, and slide Before/After to check your result.',
     howToSteps: [
-      { name: 'Open your image', text: 'Upload an image you own that needs a date stamp, logo, or overlay removed, or click Load Sample.' },
-      { name: 'Mask the watermark area', text: 'Use the Mask Brush or Box Select tool to highlight the watermark or unwanted object in pink.' },
-      { name: 'Run Content-Aware Inpainting', text: 'Choose Telea Fast Marching (smooth skies/gradients) or Patch Exemplar (textured backgrounds) and click Inpaint.' },
-      { name: 'Polish & compare', text: 'Touch up with Spot Healing or Clone Stamp (Alt+Click to pick source), slide Before/After, and export locally.' },
+      { name: 'Drop your pic (or load the sample)', text: 'Upload a photo with a date stamp, logo, or photobomber you want to clean up.' },
+      { name: 'Highlight what you want gone', text: 'Paint over it in pink with Erase Brush, or drag a quick rectangle using Box Select.' },
+      {
+        name: 'Click Magic Fill',
+        text: 'Pick Smooth Fill for skies, walls, and text, or Texture Match for grass and patterns, then click Magic Fill.',
+      },
+      {
+        name: 'Touch up, compare & save',
+        text: 'Use Spot Fixer or Clone Stamp for extra polish, toggle the Before/After slider, and download your clean PNG.',
+      },
     ],
     specs: [
-      { label: 'Inpainting Engines', value: 'Fast Marching Method (Telea) + Patch-Based Exemplar Texture Synthesis' },
-      { label: 'Selection Modes', value: 'Adjustable Brush Mask + Rectangle Box Mask' },
-      { label: 'Companion Tools', value: 'Spot Healing Brush + Clone Stamp (Alt+Click source, aligned/non-aligned)' },
-      { label: 'History & Preview', value: 'Multi-step Undo/Redo + Interactive Before/After Split Slider' },
+      { label: 'Smart Fill Engines', value: 'Smooth Fill (Telea Fast Marching Inpainting) + Texture Match (Patch Exemplar Synthesis)' },
+      { label: 'Highlight Tools', value: 'Adjustable Erase Brush + Rectangle Box Select' },
+      { label: 'Extra Touch-Up', value: '1-Click Spot Fixer (Spot Healing) + Clone Stamp (copy clean texture)' },
+      { label: 'Undo & Compare', value: '20-step Undo/Redo + Live Before/After Split Slider — 100% local in browser' },
     ],
     faqs: [
       {
-        question: 'When should I use Telea Fast Marching vs Patch-Based Inpainting?',
-        answer: 'Telea Fast Marching excels on smooth gradients, skies, walls, and thin text or power lines. Patch-Based Exemplar works better when filling larger regions over repeating textures like grass, foliage, or fabric.',
+        question: 'When should I pick Smooth Fill vs. Texture Match?',
+        answer:
+          'Pick "Smooth Fill (Telea)" for skies, walls, skin, date stamps, and thin text or wires. Pick "Texture Match (Patch)" when erasing bigger objects over repeating textures like grass, sand, or fabric.',
       },
       {
-        question: 'Does watermark removal require an internet connection or cloud GPU?',
-        answer: 'No. Both inpainting solvers and the Clone Stamp / Spot Healing engines are written in pure TypeScript and run locally in your browser.',
+        question: 'Does Magic Eraser need an internet connection or send my photo to the cloud?',
+        answer:
+          'No! Everything runs locally right inside your browser on your device — zero uploads, zero wait queues, and it even works offline.',
       },
     ],
     relatedSlugs: ['healing-retouch', 'remove-background', 'studio', 'blur-faces'],
@@ -417,39 +552,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'healing-retouch',
-    name: 'Healing Brush, Clone Stamp & Retouch',
-    shortName: 'Healing & Retouch',
-    category: 'Cleanup & Privacy',
-    badge: 'Clone + Heal',
+    name: 'Fix Blemishes, Dust & Clone Stamp',
+    shortName: 'Fix Blemishes & Clone',
+    category: 'Cut Out, Erase & Privacy',
+    badge: 'Tap to Fix',
     accentColor: '#57CC99',
     pigVariant: 'healing',
-    title: 'Online Spot Healing Brush, Clone Stamp & Photo Retouching Tool (100% Local)',
+    title: 'Free Online Photo Retouching — Spot Fixer, Blemish Remover & Clone Stamp',
     description:
-      'Retouch portraits and landscapes locally with a seamless Spot Healing Brush, aligned Clone Stamp tool with Alt+Click source crosshair, Content-Aware Fill, before/after slider, and undo/redo history.',
-    tagline: 'Spot Healing with seamless color-matched blending, Alt+Click Clone Stamp with live crosshair, and Content-Aware Fill.',
-    comicTip: 'Oink! Hold Alt (or tap Pick Source) to lock your Clone Stamp crosshair, then paint smoothly to duplicate clean texture!',
+      'Tap away dust, scratches, pimples, and small spots in one click, or copy clean areas onto messy spots with Clone Stamp — 100% private right in your browser with Before/After compare.',
+    tagline:
+      'Tap away dust, scratches, and blemishes in one click with Spot Fixer, or copy clean texture anywhere with Clone Stamp.',
+    comicTip:
+      'Oink! Tap any spot with "Spot Fixer" to blend it away automatically, or click "Pick Clean Spot" with Clone Stamp to copy clean texture!',
     quickAnswer:
-      'PigTure Perfect Healing & Retouch brings desktop-grade retouching tools into a 100% local browser workspace: a 1-click Spot Healing Brush that automatically samples surrounding clean texture and matches lighting seamlessly, a full Clone Stamp tool with Alt+Click source crosshair (aligned or non-aligned, adjustable size/hardness/opacity), plus Content-Aware Telea/Patch Inpainting and Before/After comparison.',
+      'PigTure Perfect Fix Blemishes & Clone gives you easy, private photo touch-up tools right in your browser with zero uploads. Tap blemishes, dust specks, or scratches with the 1-click Spot Fixer (Spot Healing) to blend them seamlessly with surrounding colors, use Clone Stamp to copy clean texture from one spot to another, or brush and Magic Fill larger distractions — with Undo/Redo and a live Before/After slider.',
     howToSteps: [
-      { name: 'Load a photo to retouch', text: 'Upload a portrait, scanned photo, or landscape, or click Load Sample.' },
-      { name: 'Spot-heal blemishes in one tap', text: 'Pick the Spot Healing Brush, size it slightly larger than a dust spot or blemish, and click or paint to blend seamlessly.' },
-      { name: 'Clone structured details', text: 'Switch to Clone Stamp, Alt+Click (or click Set Source) on clean texture, and paint with live source crosshair tracking.' },
-      { name: 'Compare & download', text: 'Check your edits with the Before/After split slider, undo/redo anytime, and download your retouched photo.' },
+      { name: 'Drop a photo to touch up', text: 'Load a selfie, old scanned photo, or travel shot — or test it on the built-in sample.' },
+      {
+        name: 'Tap away spots with Spot Fixer',
+        text: 'Make the brush slightly bigger than a blemish, dust speck, or scratch, and tap or brush right over it to blend it away.',
+      },
+      {
+        name: 'Copy clean areas with Clone Stamp',
+        text: 'Switch to Clone Stamp, click "Pick Clean Spot" (or hold Alt and click) on a clean area, then paint over the messy spot.',
+      },
+      { name: 'Compare Before/After & save', text: 'Toggle the Split view to admire the difference and download your cleaned PNG.' },
     ],
     specs: [
-      { label: 'Spot Healing', value: 'Auto-sampled surrounding patch + feathered luminance/color-matched seamless blend' },
-      { label: 'Clone Stamp', value: 'Alt/Option+Click or button source picker, Aligned & Non-Aligned modes, live crosshair' },
-      { label: 'Brush Controls', value: 'Adjustable Diameter, Edge Hardness, Opacity, and Content-Aware Inpaint mode' },
-      { label: 'History', value: 'Full Canvas Snapshot Undo/Redo Stack + Before/After Split View' },
+      { label: 'Spot Fixer', value: 'Auto-samples nearby clean texture and matches brightness/color seamlessly (Spot Healing)' },
+      { label: 'Clone Stamp', value: 'Tap button or Alt+Click source target, Follow Cursor (Aligned) or Repeat Spot modes, live crosshair' },
+      { label: 'Brush Tweaks', value: 'Brush Size, Soft/Hard Edge (Hardness), Strength (Opacity), plus Magic Eraser Fill mode' },
+      { label: 'Privacy & Undo', value: '20-step Undo/Redo + Before/After Split Slider — 100% private on your device' },
     ],
     faqs: [
       {
-        question: 'How is Spot Healing different from Clone Stamp?',
-        answer: 'Spot Healing automatically searches nearby clean pixels and adapts their brightness and color to match the destination boundary — great for dust, blemishes, and spots. Clone Stamp copies exact pixels from a manual source point you pick with Alt+Click.',
+        question: 'What is the difference between Spot Fixer and Clone Stamp?',
+        answer:
+          'Spot Fixer is automatic — just tap a blemish, dust spot, or pimple and it blends nearby clean colors for you. Clone Stamp lets you pick the exact clean spot to copy from, which is awesome for patterns, edges, or bigger areas.',
       },
       {
-        question: 'Can I use Clone Stamp on touchscreens or tablets without an Alt key?',
-        answer: 'Yes. Tap the Pick Source button in the toolbar, tap the clean area of your image to place the crosshair, and then paint normally.',
+        question: 'Can I use Clone Stamp on my phone or tablet without an Alt key?',
+        answer:
+          'Yes! Just tap the "Pick Clean Spot" button, tap the clean part of your picture to drop the target crosshair, and then paint right over the area you want to cover.',
       },
     ],
     relatedSlugs: ['remove-watermark', 'color-camera-raw', 'studio', 'blur-faces'],
@@ -457,39 +602,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'blur-faces',
-    name: 'Blur Faces & Privacy Redactor',
+    name: 'Blur Faces & Hide Privacy (or Add a Pig Snout!)',
     shortName: 'Blur Faces',
-    category: 'Cleanup & Privacy',
-    badge: 'Auto-Detect + Pig Sticker',
+    category: 'Cut Out, Erase & Privacy',
+    badge: 'Auto-Find + Pig Sticker',
     accentColor: '#FF85B3',
     pigVariant: 'blur-faces',
-    title: 'Blur Faces & Redact Photos Online — Local Face Detection & EXIF Scrubbing',
+    title: 'Blur Faces in a Photo Free Online — Auto Face Blur, Pixelate & Pig Snout Stickers',
     description:
-      'Automatically detect and blur, pixelate, censor, or cover faces with a cartoon pig snout sticker — 100% locally in your browser with selective face toggles, manual regions, and automatic EXIF removal.',
-    tagline: 'Automatic client-side face detection + manual redaction with Gaussian Blur, Pixelate, Censor Bar, and Cartoon Pig Snout stickers.',
-    comicTip: 'Oink! Click any detected face box to toggle it on/off, or pick Pig Snout mode to turn serious group photos into adorable piggies!',
+      'Automatically find and blur, pixelate, censor, or cover faces with a cute cartoon pig sticker! Perfect for group pics, kids’ photos, or hiding license plates — 100% private on your device.',
+    tagline:
+      'Auto-find faces and hide them with smooth blur, pixel blocks, censor bars, or a funny cartoon pig sticker — plus wipes hidden location info.',
+    comicTip:
+      'Oink! Hit "Auto-Find Faces" to hide every face in one click, tap any box to turn it on/off, or pick Pig Face Sticker to turn everyone into cute piggies!',
     quickAnswer:
-      'PigTure Perfect Blur Faces & Privacy Redactor detects faces locally in your browser (using MediaPipe BlazeFace with an instant offline fallback) and lets you redact them using Gaussian Blur, Pixelate/Mosaic, Solid Censor Bars, or playful Cartoon Pig Snout stickers. Toggle individual faces on or off, draw manual rectangle/ellipse redactions for license plates or badges, and export with EXIF metadata completely scrubbed.',
+      'PigTure Perfect Blur Faces finds faces automatically right inside your browser (using on-device face detection with an instant offline fallback) so your sensitive photos never touch a server. Hide faces with Smooth Blur, Pixel Blocks, Black or Pink Censor Bars, or playful Cartoon Pig Stickers. Tap any face box to toggle it on or off, drag manual boxes over license plates or badges, and export with hidden location/camera info (EXIF) completely removed.',
     howToSteps: [
-      { name: 'Upload your photo locally', text: 'Select a group photo or street shot — your image never leaves your device.' },
-      { name: 'Auto-detect faces or draw boxes', text: 'Click Auto-Detect Faces to locate faces automatically, or drag manual Rectangle/Ellipse regions over license plates, screens, or extra faces.' },
-      { name: 'Pick your privacy style', text: 'Choose Gaussian Blur (with intensity slider), Pixelate/Mosaic, Solid Black/Pink Censor Bar, or Cartoon Pig Snout Sticker.' },
-      { name: 'Toggle per face & export clean', text: 'Click any region to enable/disable or delete it, then download your privacy-scrubbed image with zero EXIF metadata.' },
+      { name: 'Drop a photo safely on your device', text: 'Pick a group pic, school photo, or street shot — nothing ever leaves your browser.' },
+      {
+        name: 'Auto-find faces or draw your own boxes',
+        text: 'Click Auto-Find Faces to spot faces automatically, or drag directly over license plates, name tags, screens, or extra faces.',
+      },
+      {
+        name: 'Pick a blur or sticker look',
+        text: 'Choose Smooth Blur, Pixel Blocks, Black Censor Bar, Pink Oink Bar, or Cartoon Pig Sticker — and adjust strength if needed.',
+      },
+      {
+        name: 'Toggle any face & save safely',
+        text: 'Tap any numbered box to turn it on/off, then save your privacy-safe PNG with all hidden location & camera details wiped.',
+      },
     ],
     specs: [
-      { label: 'Face Detection', value: 'Client-side MediaPipe FaceDetector (on-demand) + Instant Offline Heuristic + Manual Regions' },
-      { label: 'Redaction Styles', value: 'Gaussian Blur, Pixelate/Mosaic, Black/Pink Censor Bar, Cartoon Pig Snout Sticker' },
-      { label: 'Region Control', value: 'Per-face click-to-toggle, draggable manual Rectangle & Ellipse regions' },
-      { label: 'Metadata Scrub', value: '100% EXIF, GPS, and device metadata stripped on export' },
+      { label: 'Auto Face Finder', value: 'On-device AI face detection (MediaPipe BlazeFace) + instant offline fallback + manual drag boxes' },
+      { label: '5 Cover Styles', value: 'Smooth Blur (Gaussian), Pixel Blocks (Mosaic), Black Bar, Pink Oink Bar, Cartoon Pig Sticker' },
+      { label: 'Easy Controls', value: 'Click any box to toggle on/off, draw manual Oval or Box covers for license plates & badges' },
+      { label: 'Hidden Info Wiped', value: 'Automatically removes hidden photo info (EXIF, GPS location, phone/camera details)' },
     ],
     faqs: [
       {
-        question: 'Is it safe to upload sensitive or children’s photos to Blur Faces?',
-        answer: 'Yes, because nothing is uploaded at all. Both face detection and blurring run completely inside your browser tab, and exported images have all EXIF/GPS metadata removed.',
+        question: 'Is it safe to blur kids’ photos or sensitive pictures here?',
+        answer:
+          'Yes! Your photo is never uploaded to any server — face detection and blurring happen 100% inside your own browser, and the saved picture automatically strips hidden GPS location and camera details.',
       },
       {
-        question: 'What if automatic detection misses a side profile or license plate?',
-        answer: 'Simply drag directly on the photo with the Rectangle or Ellipse tool to add manual privacy regions anywhere, or click existing boxes to toggle or remove them.',
+        question: 'How do I hide a license plate, school logo, or missed face?',
+        answer:
+          'Just drag your mouse or finger directly on the photo to draw an oval or box cover anywhere you want! Tap any box to turn it on or off anytime.',
       },
     ],
     relatedSlugs: ['remove-background', 'compress', 'add-watermark', 'remove-watermark'],
@@ -497,39 +655,53 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'color-camera-raw',
-    name: 'Color, Adjustments, 3D LUTs & Camera Raw',
-    shortName: 'Color & 3D LUTs',
-    category: 'Color, Paint & Motion',
-    badge: '.cube 3D LUTs',
+    name: 'Photo Glow-Ups, Filters & Movie Looks',
+    shortName: 'Filters & Glow-Ups',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'Filters & .cube LUTs',
     accentColor: '#FF5470',
     pigVariant: 'color-raw',
-    title: 'Online Camera Raw Color Grading, Tone Curves & .cube 3D LUT Editor (100% Local)',
+    title: 'Free Online Photo Filters, Color Editor & .cube Movie Looks (100% Private)',
     description:
-      'Grade photos non-destructively in your browser with parametric RAW sliders, interactive RGB Tone Curves, Levels with live histogram, 8-channel HSL, Channel Mixer, and real .cube 3D LUT trilinear/tetrahedral interpolation.',
-    tagline: 'Non-destructive RAW sliders, draggable RGB Tone Curves, live Histogram, 8-range HSL, Channel Mixer, and real .cube 3D LUTs.',
-    comicTip: 'Oink! Drop any professional .cube 3D LUT file or try our 12+ built-in cinematic looks with a live split Before/After slider!',
+      'Give any photo an instant glow-up with easy sliders for brightness, color pop, warmth, clarity, and vintage grain — plus 12+ movie looks, tone curves, color tweaks, and custom .cube filter support.',
+    tagline:
+      'Brighten dark pics, make colors pop, fix lighting, or slap on 12+ cinema & vintage looks (plus your own .cube filters) without losing quality.',
+    comicTip:
+      'Oink! Tap the "Looks" tab for instant 1-click cinema & retro vibes — or upload your own .cube filter file and slide Before/After!',
     quickAnswer:
-      'PigTure Perfect Color & Camera Raw is a non-destructive client-side color grading suite. Every edit recomputes cleanly from your original full-resolution pixels across Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Temperature, Tint, Vibrance, Saturation, Clarity, Sharpen, Denoise, Vignette, Film Grain, interactive RGB/per-channel spline Tone Curves, Levels with live RGB Histogram, 8-band HSL, Channel Mixer, and a genuine .cube 3D LUT parser with 12+ built-in presets.',
+      'PigTure Perfect Photo Glow-Ups & Movie Looks is a free, private photo color editor that runs right in your browser without ever degrading your original photo. Use plain-English sliders for Brightness (Exposure), Contrast, Color Pop (Vibrance), Warmth, Clarity, Smooth Grain (Denoise), and Film Grain, fine-tune individual colors (Reds, Blues, Greens, etc.) or Light Curves, or apply 12+ built-in movie looks and custom .cube 3D LUT filter files.',
     howToSteps: [
-      { name: 'Load your photo', text: 'Drop a photo or click Load Sample to inspect the live RGB Histogram.' },
-      { name: 'Balance light & color', text: 'Adjust parametric RAW sliders (Exposure, Highlights, Shadows, Temp/Tint, Vibrance, Clarity, Denoise, Vignette, Grain).' },
-      { name: 'Sculpt curves, HSL & channels', text: 'Drag points on the interactive RGB/Red/Green/Blue Tone Curve, fine-tune 8 HSL color ranges, or mix channels.' },
-      { name: 'Apply .cube 3D LUTs & export', text: 'Pick from 12+ curated LUT presets or upload your own .cube file, dial LUT intensity, compare Before/After, and export.' },
+      { name: 'Drop a photo or try the sunset sample', text: 'Load any photo — PigTure keeps the untouched full-quality original safe while you experiment.' },
+      {
+        name: 'Dial in an easy glow-up',
+        text: 'Slide Brightness, Contrast, Warmth, Color Pop, Clarity, or Film Grain under the Glow-Up tab.',
+      },
+      {
+        name: 'Pick a 1-click Movie Look (or .cube filter)',
+        text: 'Open the Looks tab to try 12+ built-in cinema, retro, and cozy presets — or upload any custom .cube filter file and set its strength.',
+      },
+      { name: 'Compare Before/After & save', text: 'Click Before/After Split to see your glow-up, then download your full-resolution PNG.' },
     ],
     specs: [
-      { label: 'Parametric RAW', value: 'Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Temp, Tint, Vibrance, Saturation, Clarity, Sharpen, Denoise, Vignette, Grain' },
-      { label: 'Curves & Levels', value: 'Interactive Monotone Cubic Spline RGB/R/G/B Curves + Input/Output Levels + Live RGB Histogram' },
-      { label: 'Targeted Color', value: '8-Range HSL (Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta) + RGB Channel Mixer' },
-      { label: '3D LUT Engine', value: 'Standard .cube Parser (17³–65³) with Trilinear/Tetrahedral Interpolation + 12+ Built-In Presets' },
+      {
+        label: 'Easy Glow-Up Sliders',
+        value:
+          'Brightness (Exposure), Contrast, Bright Spots (Highlights), Dark Areas (Shadows), Whites, Blacks, Warmth (Temperature), Tint, Color Pop (Vibrance), Saturation, Clarity, Sharpen, Smooth Noise (Denoise), Edge Darken (Vignette), Film Grain',
+      },
+      { label: 'Pro Color Controls', value: 'Draggable Light Curves (RGB/R/G/B) + Shadow/Midtone/Highlight Levels + Live Color Graph (Histogram)' },
+      { label: 'Color-by-Color Tweaks', value: '8-Color HSL tuner (Reds, Oranges, Yellows, Greens, Aquas, Blues, Purples, Magentas) + RGB Color Mixer' },
+      { label: 'Movie Filters (.cube)', value: '12+ built-in cinema/retro looks + real .cube 3D LUT parser (17³–65³ trilinear/tetrahedral interpolation)' },
     ],
     faqs: [
       {
-        question: 'Does PigTure Perfect support industry-standard .cube 3D LUT files?',
-        answer: 'Yes. Upload any standard .cube 3D LUT (such as 17×17×17 or 33×33×33 LUTs from DaVinci Resolve, Premiere, or Lightroom) and PigTure applies it locally using smooth trilinear/tetrahedral interpolation with an intensity slider.',
+        question: 'How do I brighten a dark photo or make colors pop without ruining it?',
+        answer:
+          'Slide "Brightness (Exposure)" and "Dark Areas (Shadows)" up a little, then nudge "Color Pop (Vibrance)" to boost dull colors without making skin tones look overly orange. Every slider works from your untouched original pic, so you can tweak forever without losing quality.',
       },
       {
-        question: 'Do repeated slider tweaks degrade image quality?',
-        answer: 'No. The grading pipeline is fully parametric and recomputes from the untouched original image buffer whenever a control changes.',
+        question: 'Can creators upload custom .cube movie filter files (3D LUTs)?',
+        answer:
+          'Yes! Open the "Looks" tab and click "Upload Custom .cube Filter" to load standard .cube 3D LUTs from DaVinci Resolve, Premiere, or Lightroom and dial the Filter Strength slider locally in your browser.',
       },
     ],
     relatedSlugs: ['studio', 'healing-retouch', 'compress', 'video-gif-workflow'],
@@ -537,39 +709,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'brushes-vectors',
-    name: 'Paint, Brushes, Vector Shapes & Live Patterns',
-    shortName: 'Brushes & Patterns',
-    category: 'Color, Paint & Motion',
-    badge: 'Live 3×3 Tile',
+    name: 'Draw, Stickers & Wallpaper Pattern Maker',
+    shortName: 'Draw & Patterns',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'Fun Brushes & Tiles',
     accentColor: '#A78BFA',
     pigVariant: 'brushes',
-    title: 'Online Drawing Brushes, Symmetry, Vector Shapes & Seamless Pattern Maker (100% Local)',
+    title: 'Free Online Drawing Pad, Kaleidoscope Brushes, Stickers & Seamless Pattern Maker',
     description:
-      'Paint with custom brushes (ink, airbrush, watercolor, chalk, pixel, piggy stamp), radial kaleidoscope symmetry, editable vector shapes, and real-time 3×3 seamless pattern tiling — 100% in your browser.',
-    tagline: 'Custom brushes, radial kaleidoscope symmetry, editable vector shapes (including pig snouts!), and live 3×3 seamless pattern wrapping.',
-    comicTip: 'Oink! Turn on Live Seamless Pattern mode and draw right across the canvas edges — it wraps around automatically for instant wallpaper tiles!',
+      'Doodle with comic ink, airbrush, watercolor, chalk, pixel, and piggy stamp brushes! Turn on mirror kaleidoscope drawing, drop in editable shapes & speech bubbles, or make seamless repeating wallpapers.',
+    tagline:
+      'Paint with fun brushes, draw cool mirror kaleidoscopes, drop in editable shapes & speech bubbles, or make seamless repeating wallpapers.',
+    comicTip:
+      'Oink! Turn on "Repeating Wallpaper Mode" and draw right off the edge of the canvas — your lines wrap around seamlessly for instant wallpaper tiles!',
     quickAnswer:
-      'PigTure Perfect Brushes, Vectors & Live Patterns combines a customizable brush engine (Size, Hardness, Opacity, Flow, Spacing, Scatter, Jitter, Horizontal/Vertical/Radial Kaleidoscope Symmetry, and 7 artistic presets including Comic Ink, Watercolor, Chalk, Pixel, and Piggy Stamp), editable Vector Shapes (including Speech Bubbles and Cartoon Pig Heads), and a real-time 3×3 Seamless Pattern Preview that wraps brush strokes cleanly across tile edges.',
+      'PigTure Perfect Draw & Patterns is a playful browser art pad with 7 creative brushes (Comic Ink, Smooth Round, Soft Airbrush, Watercolor, Chalk, Pixel, and Piggy Stamp), mirror & 6/8-fold Kaleidoscope drawing, 9 movable shapes (including Stars, Hearts, Speech Bubbles, and Cartoon Pig Heads), and a live 3×3 Repeating Wallpaper Mode that wraps your strokes cleanly across edges so you can save a seamless tile or full desktop wallpaper PNG.',
     howToSteps: [
-      { name: 'Choose canvas or load a photo', text: 'Start on a fresh transparent/cream canvas or paint right over an uploaded photo.' },
-      { name: 'Customize your brush & symmetry', text: 'Select Round, Airbrush, Comic Ink, Watercolor, Chalk, Pixel, or Piggy Stamp, and optionally enable Horizontal, Vertical, or Radial Kaleidoscope symmetry.' },
-      { name: 'Drop editable vector shapes', text: 'Add Rectangles, Circles, Stars, Arrows, Hearts, Comic Speech Bubbles, or Cartoon Pig Heads with custom fill, stroke, and dash styles.' },
-      { name: 'Toggle Live 3×3 Pattern & export', text: 'Preview seamless tiling in real time and export either the seamless single tile or a full repeating wallpaper PNG.' },
+      { name: 'Start on a fresh pad or paint over a photo', text: 'Doodle right away on the cream canvas, or click Paint Over Photo to draw on your own picture.' },
+      {
+        name: 'Pick a brush & try Mirror / Kaleidoscope',
+        text: 'Choose Comic Ink, Watercolor, Chalk, Pixel, or Pig Stamp, pick a bright color, and try Mirror or Kaleidoscope mode for instant symmetry art.',
+      },
+      {
+        name: 'Drop in movable shapes & speech bubbles',
+        text: 'Switch to Shapes & Stickers to add Stars, Hearts, Comic Speech Bubbles, or Pig Heads, then drag them anywhere.',
+      },
+      {
+        name: 'Preview 3×3 Wallpaper & save',
+        text: 'Turn on Repeating Wallpaper Mode to watch your art tile seamlessly in real time, then save the Single Tile or Full Wallpaper PNG.',
+      },
     ],
     specs: [
-      { label: 'Brush Presets', value: 'Round, Soft Airbrush, Comic Ink Pen, Watercolor, Chalk/Crayon, Pixel, Sparkle/Piggy Stamp' },
-      { label: 'Brush Dynamics', value: 'Size, Hardness, Opacity, Flow, Spacing, Scatter, Color/Size Jitter' },
-      { label: 'Symmetry Modes', value: 'Off, Horizontal Mirror, Vertical Mirror, Quad, 6/8/12-Fold Radial Kaleidoscope' },
-      { label: 'Vector & Pattern', value: '10 Editable Vector Shapes + Real-Time 3×3 Seamless Wrap Preview + Tile/Wallpaper Export' },
+      { label: '7 Fun Brushes', value: 'Comic Ink, Round, Soft Airbrush, Watercolor, Chalk, Pixel, Pig Stamp' },
+      { label: 'Brush Tweaks', value: 'Size, Soft/Hard Edge, See-Through (Opacity), Paint Flow, Dot Spacing, Spray Scatter, Random Size' },
+      { label: 'Mirror & Kaleidoscope', value: 'Off, Left/Right Mirror, Top/Bottom Mirror, 4-Way Mirror, 6-Fold & 8-Fold Kaleidoscope' },
+      { label: 'Shapes & Wallpaper', value: '9 Movable Vector Shapes + Live 3×3 Seamless Tile Wrap + Single Tile / Full Wallpaper PNG Export' },
     ],
     faqs: [
       {
-        question: 'How does Live Seamless Pattern Preview work?',
-        answer: 'When Seamless Mode is active, strokes drawn near any edge are mirrored automatically to the opposite edge and rendered live in a 3×3 tiled preview so you can verify zero seams before exporting your tile or wallpaper.',
+        question: 'How does Repeating Wallpaper Mode (seamless patterns) work?',
+        answer:
+          'When Repeating Wallpaper Mode is on, anything you draw off one edge automatically continues onto the opposite edge — and you can see a live 3×3 tiled preview below so your wallpaper has zero visible seams!',
       },
       {
-        question: 'Can I edit vector shapes after placing them?',
-        answer: 'Yes. Vector shapes stay editable so you can move, resize, rotate, recolor fill/stroke, change corner radius, or toggle dashed outlines before exporting.',
+        question: 'Can I move or delete shapes after adding them?',
+        answer:
+          'Yes! Switch to the Shapes & Stickers tab, drag any shape on the canvas to reposition it, or click it and hit Delete Selected Shape.',
       },
     ],
     relatedSlugs: ['studio', 'text-fonts', 'slice-export', 'video-gif-workflow'],
@@ -577,39 +762,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'text-fonts',
-    name: 'Typography, Text Effects & Font Inspector',
+    name: 'Comic Text, Meme Captions & Font Explorer',
     shortName: 'Text & Fonts',
-    category: 'Color, Paint & Motion',
-    badge: 'opentype.js Inspector',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'Curved Text & Fonts',
     accentColor: '#FFD23F',
     pigVariant: 'text-fonts',
-    title: 'Graphic Text Overlay Editor & Local TTF/OTF/WOFF Font Inspector (100% Client-Side)',
+    title: 'Add Curved Text, Speech Bubbles & Outlines to Photos + Free Font Viewer',
     description:
-      'Add curved comic text, multi-layer outlines, gradient fills, and speech bubbles to images — plus inspect any local .ttf/.otf/.woff font with opentype.js to view metrics, tables, glyph maps, and export SVG vector outlines.',
-    tagline: 'Curved comic typography, multi-layer outlines, speech bubbles, plus a full opentype.js Font Inspector & SVG glyph extractor.',
-    comicTip: 'Oink! Switch to the Font Inspector tab and drop any .ttf or .otf file to inspect every glyph and convert words into crisp SVG vector outlines!',
+      'Make bold YouTube thumbnails, memes, and comic speech bubbles with curved text, double outlines, and color gradients — plus peek inside any .ttf, .otf, or .woff font file and save letters as crisp SVG art.',
+    tagline:
+      'Design curved headlines, bold double outlines, gradient text, and speech bubbles — plus peek inside any font file (.ttf/.otf) and save letters as SVG.',
+    comicTip:
+      'Oink! Bend your text into an arch for stickers and thumbnails, or open the "Font Explorer" tab to turn any custom font into crisp SVG cutouts!',
     quickAnswer:
-      'PigTure Perfect Typography & Font Inspector offers two complete tools in one browser workspace: a Comic Text Effects Editor (curved/arched text, multi-layer strokes, hard comic drop shadows, gradient fills, speech bubbles, custom font upload) and an opentype.js Font Inspector that parses local .ttf/.otf/.woff files to display metadata, ascender/descender/unitsPerEm metrics, OpenType tables, a searchable glyph map, text-to-SVG vector paths, and 1-click SVG/PNG glyph extraction.',
+      'PigTure Perfect Text & Fonts packs two creative tools into one private browser page: a Comic & Meme Text Maker (curved/arched text, double outlines, hard shadows, color gradients, comic speech bubbles, and custom font upload) and a Local Font Explorer (powered by opentype.js) where you can drop any .ttf, .otf, or .woff font file to browse every letter and symbol, view font details, and download words or individual characters as crisp SVG vector art.',
     howToSteps: [
-      { name: 'Pick Text Overlay or Font Inspector', text: 'Create stylized text graphics over an image/transparent canvas, or switch to the Font Inspector tab.' },
-      { name: 'Style comic typography', text: 'Choose curated display fonts or upload your own font file, then dial curve/arch, multi-outlines, gradient fills, drop shadow, tracking, and speech bubble frames.' },
-      { name: 'Inspect font tables & glyphs', text: 'Drop any .ttf/.otf/.woff font in the Inspector tab to explore metadata, metrics, OpenType tables, and every glyph in the character map.' },
-      { name: 'Export graphic or SVG paths', text: 'Download your finished PNG graphic, export any text string as pure SVG vector outlines, or save individual glyphs as SVG/PNG.' },
+      { name: 'Pick Text & Meme Maker or Font Explorer', text: 'Create bold headlines over a photo or clear sticker background, or switch tabs to inspect font files.' },
+      {
+        name: 'Style your words',
+        text: 'Type your caption, pick a fun font (or upload your own), and dial Curve/Arch, Double Outlines, Color Gradient, Drop Shadow, and Speech Bubble.',
+      },
+      {
+        name: 'Explore font files & save SVG letters',
+        text: 'In the Font Explorer tab, drop any .ttf, .otf, or .woff file to view all its letters & symbols and turn any word into crisp SVG outlines.',
+      },
+      { name: 'Download your art', text: 'Save your finished headline as a PNG (with or without a background), or grab standalone SVG/PNG letters.' },
     ],
     specs: [
-      { label: 'Text Effects', value: 'Curved/Arched Text, Multi-Layer Outlines, Comic Drop Shadow, Gradient Fill, Speech Bubbles, Tracking & Leading' },
-      { label: 'Font Support', value: 'Curated Display/Cartoon Fonts + Upload Local .ttf, .otf, .woff, .woff2' },
-      { label: 'Font Inspector', value: 'Powered by opentype.js — Metadata, Metrics, OpenType Tables, Interactive Glyph Map' },
-      { label: 'Vector Extraction', value: 'Convert Any Text to Pure SVG Vector Outlines + Extract Individual Glyphs as SVG or PNG' },
+      { label: 'Text Styles', value: 'Curved/Arched Text, Double Outlines, Hard Comic Shadow, Color Gradients, Speech Bubbles, Letter & Line Spacing' },
+      { label: 'Fonts', value: 'Built-in fun display/meme fonts + upload your own .ttf, .otf, .woff, or .woff2 font' },
+      { label: 'Font Explorer', value: 'Powered locally by opentype.js — Font details, size metrics, OpenType tables & clickable letter/symbol map' },
+      { label: 'SVG Outlines', value: 'Convert any typed text to pure SVG vector paths + download single characters as SVG or PNG' },
     ],
     faqs: [
       {
-        question: 'Can I convert text from my custom .ttf or .otf font into SVG vector paths?',
-        answer: 'Yes. Upload your font file into the Font Inspector tab, type any text, and PigTure uses opentype.js to trace exact Bezier glyph outlines into a clean, standalone .svg file with zero font dependencies.',
+        question: 'How do I add curved text or a comic speech bubble to a photo?',
+        answer:
+          'Click "Add Background Photo", type your words, check "Speech Bubble" if you want a comic frame, and drag the "Curve / Arch" slider left or right to bend your headline into a fun arc.',
       },
       {
-        question: 'Do uploaded font files get sent to any server?',
-        answer: 'Never. Font binaries are parsed locally in JavaScript using ArrayBuffers inside your browser.',
+        question: 'Can I turn words from my own .ttf or .otf font into SVG shapes for Cricut or design apps?',
+        answer:
+          'Yes! Open the "Font Explorer" tab, upload your .ttf or .otf font file, type your phrase, and click "Download Text as SVG" to get clean vector paths that work in Cricut, Illustrator, Figma, and Inkscape without needing the font installed.',
       },
     ],
     relatedSlugs: ['brushes-vectors', 'studio', 'add-watermark', 'slice-export'],
@@ -617,39 +812,49 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'slice-export',
-    name: 'Asset Slicer & Multi-Format Export',
-    shortName: 'Slicer & Export',
-    category: 'Transform & Export',
-    badge: 'Grid + Icon Pack',
+    name: 'Photo Grid Splitter & Icon Pack Maker',
+    shortName: 'Grid Splitter & Icons',
+    category: 'Resize, Crop & Convert',
+    badge: '3×3 Grid + Icons',
     accentColor: '#57CC99',
     pigVariant: 'slice-export',
-    title: 'Visual Image Slicer, Sprite Grid Cutter & Multi-Format PSD/TIFF/PDF/Favicon Exporter',
+    title: 'Split Photo into 3×3 Instagram Grid, Custom Slices & Website Favicon Pack Free',
     description:
-      'Slice images with auto-grids (3×3 Instagram, sprite sheets), draggable guides, custom named rectangles, and @1x/@2x/@3x ZIP export — plus export PSD, TIFF, PDF print sheets, and complete Favicon/App Icon packs.',
-    tagline: 'Auto-grid & custom named visual slicing with @1x/@2x/@3x ZIP export, plus PSD, TIFF, PDF print sheets, and Favicon packs.',
-    comicTip: 'Oink! Click 3×3 Grid for instant Instagram carousel splits, or hit Favicon Pack to generate every icon size in one ZIP!',
+      'Cut one photo into an Instagram 3×3 grid, swipeable carousel, or custom pieces and download them all in one ZIP. Also export PSD, TIFF, PDF, or a complete website Favicon & App Icon pack!',
+    tagline:
+      'Cut one photo into an Instagram 3×3 grid, swipeable carousel, or custom pieces — or generate every website Favicon & App Icon size in one ZIP.',
+    comicTip:
+      'Oink! Tap "3×3 Instagram" to split one pic into 9 matching profile squares, or click "Website Icon Pack" to build every favicon size at once!',
     quickAnswer:
-      'PigTure Perfect Asset Slicer & Multi-Format Export lets you visually split any image using automatic grids (3×3 Instagram, sprite sheets, custom rows/cols), draggable guide lines, or custom named slice rectangles with per-slice format and @1x/@2x/@3x scaling, exporting everything in a 1-click ZIP. It also includes a dedicated Multi-Format Exporter for layered PSD, TIFF, high-DPI PDF print sheets, and complete Favicon / App Icon packs.',
+      'PigTure Perfect Grid Splitter & Icon Pack Maker cuts any picture into neat pieces right in your browser with zero uploads. Pick 1-click presets like 3×3 Instagram Grid, 1×3 Swipe Carousel, 2×2 Quad, or 4×4 Sprite Grid, drag pink divider lines wherever you want, or draw your own named boxes — then download every piece (at @1x, @2x, or @3x sharpness) in one ZIP. You can also export a complete Website Favicon / App Icon Pack, PSD, TIFF, or printable PDF.',
     howToSteps: [
-      { name: 'Load your artwork or UI sheet', text: 'Upload an illustration, panorama, UI mockup, or logo icon.' },
-      { name: 'Configure slices or guides', text: 'Generate an auto-grid (e.g. 3×3 or 4×2), drag guide dividers precisely, or draw custom named slice rectangles.' },
-      { name: 'Choose scales & formats', text: 'Set each slice format (PNG/JPEG/WebP) and toggle @1x, @2x, and @3x export variants.' },
-      { name: 'Download ZIP or pro packs', text: 'Export all slices as a ZIP archive, or use the Pro Exporter for PSD, TIFF, PDF print sheets, or a full Favicon/App Icon Pack.' },
+      { name: 'Drop a photo or logo', text: 'Upload a panorama, artwork, UI mockup, or square logo you want to split or turn into icons.' },
+      {
+        name: 'Choose a grid or draw custom boxes',
+        text: 'Tap 3×3 Instagram, 1×3 Carousel, or custom rows & columns (and drag the pink lines!), or switch to Custom Boxes to draw named pieces.',
+      },
+      { name: 'Pick format & sharpness', text: 'Choose PNG, JPG, or WebP and toggle @1x, @2x, or @3x retina sizes if you need them for apps or websites.' },
+      {
+        name: 'Download your ZIP or Icon Pack',
+        text: 'Click Save All Pieces as ZIP, or tap Website Icon Pack to get every favicon & Apple/Android app icon size plus copy-paste HTML.',
+      },
     ],
     specs: [
-      { label: 'Slicing Modes', value: 'Auto-Grid (Rows × Cols), Draggable Guide Dividers, Custom Named Slice Rectangles' },
-      { label: 'Multi-Scale Export', value: 'Per-slice PNG/JPEG/WebP + @1x, @2x, @3x Retinas in 1-Click ZIP' },
-      { label: 'Pro Export Formats', value: 'PSD (ag-psd), TIFF (UTIF), PDF Print Sheet (jsPDF), PNG, JPEG, WebP' },
-      { label: 'Icon Pack Generator', value: '16, 32, 48, 64, 128, 180 (Apple Touch), 192, 512 PNGs + multi-size favicon.ico + manifest snippet' },
+      { label: 'Split Modes', value: 'Auto-Grid (3×3 Instagram, 1×3 Carousel, custom Rows × Cols), draggable dividers, Custom Named Boxes' },
+      { label: 'Multi-Size ZIP', value: 'Save every slice as PNG, JPG, or WebP at @1x, @2x, and @3x scales in 1 ZIP' },
+      { label: 'Pro Exports', value: 'Photoshop PSD (ag-psd), Print TIFF (UTIF), High-DPI PDF (jsPDF)' },
+      { label: 'Website Icon Pack', value: '16, 32, 48, 64, 128, 180 (Apple Touch), 192 & 512 PNGs + favicon.ico + ready-to-paste HTML' },
     ],
     faqs: [
       {
-        question: 'What sizes are included in the Favicon / App Icon Pack?',
-        answer: 'The 1-click ZIP pack includes favicon.ico plus PNGs at 16×16, 32×32, 48×48, 64×64, 128×128, 180×180 (Apple Touch), 192×192, and 512×512 (PWA), along with a ready-to-paste HTML snippet.',
+        question: 'How do I cut one photo into an Instagram 3×3 grid without losing quality?',
+        answer:
+          'Drop your photo in, tap the "3×3 Instagram" button, keep format on PNG at @1x, and click "Download All Pieces (ZIP)". You’ll get 9 numbered, full-quality tiles ready to post.',
       },
       {
-        question: 'Can I slice an image into a 3×3 Instagram grid without losing quality?',
-        answer: 'Yes. Select the 3×3 Grid preset, keep PNG format at @1x full resolution, and download the numbered tiles in one ZIP file.',
+        question: 'What comes inside the Website Icon / Favicon Pack?',
+        answer:
+          'One click builds a ZIP with favicon.ico, Apple Touch Icon (180×180), PWA icons (192×192 and 512×512), standard 16–128px PNGs, and a ready-to-paste HTML snippet for your website.',
       },
     ],
     relatedSlugs: ['convert', 'resize', 'video-gif-workflow', 'studio'],
@@ -657,39 +862,52 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     slug: 'video-gif-workflow',
-    name: 'GIF, Sprite Sheet & Video-Friendly Workflow',
-    shortName: 'GIF, Sprite & Video',
-    category: 'Color, Paint & Motion',
-    badge: 'GIF + WebM + Atlas',
+    name: 'GIF Maker, Photo Video & Sprite Sheets',
+    shortName: 'GIF, Video & Sprites',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'GIF + Video + Sprites',
     accentColor: '#38BDF8',
     pigVariant: 'video-gif',
-    title: 'Image to Animated GIF, WebM Video & Sprite Sheet Maker/Splitter (100% Local)',
+    title: 'Free Online GIF Maker, Photo-to-Video Slideshow & Game Sprite Sheet Tool',
     description:
-      'Turn images into animated GIFs (gifenc), WebM videos with Ken Burns zoom, transitions, and captions (MediaRecorder), sprite sheets + JSON atlases, or split sprite sheets & GIFs into PNG frames locally.',
-    tagline: 'Build crisp animated GIFs, Ken Burns WebM videos with captions, sprite sheets + JSON atlases, or split frames back to PNGs.',
-    comicTip: 'Oink! Add 3+ images, turn on Ken Burns Pan & Zoom, pick 9:16 vertical, and export a ready-to-post WebM video right in your browser!',
+      'Turn your photos into looping animated GIFs, vertical or widescreen WebM videos with smooth zoom & captions, or game sprite sheets — plus split any sprite sheet back into single PNG frames! 100% private.',
+    tagline:
+      'Turn photos into looping GIFs, zoomy slideshow videos with captions (9:16, 16:9, 1:1), or game sprite sheets — and split sheets back into PNG frames.',
+    comicTip:
+      'Oink! Add 3+ pics, turn on Smooth Zoom & Pan, pick Vertical 9:16, and save a ready-to-share video right from your browser!',
     quickAnswer:
-      'PigTure Perfect GIF, Sprite Sheet & Video Workflow converts uploaded images completely locally into four motion/game formats: palette-quantized Animated GIFs (via gifenc), WebM Videos (via Canvas MediaRecorder with configurable FPS, 16:9/9:16/1:1 resolution, fade/slide transitions, Ken Burns pan & zoom, and text captions), Grid Sprite Sheets with downloadable JSON atlases, and a Sprite/GIF Frame Splitter that extracts individual PNG frames into a ZIP.',
+      'PigTure Perfect GIF, Video & Sprites turns your photos into four fun motion and game formats 100% privately inside your browser with zero uploads: looping Animated GIFs (via gifenc), WebM Slideshow Videos (16:9 widescreen, 9:16 vertical, or 1:1 square with Fade/Slide transitions, Smooth Ken Burns Pan & Zoom, and captions), Game Sprite Sheets with JSON coordinates, and a Sheet Splitter that slices sprite sheets back into individual PNG frames in a ZIP.',
     howToSteps: [
-      { name: 'Add frames or load sample animation', text: 'Upload multiple images to sequence, or load our built-in 4-frame cartoon pig animation.' },
-      { name: 'Choose GIF, WebM Video, Sprite Sheet, or Splitter', text: 'Switch between the four dedicated tabs for your exact workflow.' },
-      { name: 'Customize timing & motion', text: 'Set FPS, aspect ratio (16:9, 9:16, 1:1), fade/slide transitions, Ken Burns pan/zoom, and text captions.' },
-      { name: 'Export locally', text: 'Download your animated .gif, recorded .webm video, sprite sheet .png + .json atlas, or split PNG frames ZIP.' },
+      {
+        name: 'Add your photos (or load the 4-pic sample)',
+        text: 'Drop 2 or more images to animate in order, or tap Load 4-Pic Sample to test instantly.',
+      },
+      {
+        name: 'Pick GIF, Video, Sprite Sheet, or Split Sheet',
+        text: 'Tap the tab for what you want to make: Animated GIF, Slideshow Video, Game Sprite Sheet, or Frame Splitter.',
+      },
+      {
+        name: 'Pick speed, shape & effects',
+        text: 'Set how fast your GIF plays, or pick Vertical 9:16 / Widescreen 16:9, Fade or Slide transitions, Smooth Zoom & Pan, and a caption.',
+      },
+      { name: 'Save right to your device', text: 'Download your looping .gif, .webm video, sprite sheet .png + .json map, or a ZIP of split frames.' },
     ],
     specs: [
-      { label: 'Animated GIF', value: 'gifenc high-quality palette quantization, custom FPS/delay, loop count, live preview' },
-      { label: 'WebM Video', value: 'Canvas MediaRecorder API, 16:9 / 9:16 / 1:1 presets, Fade/Slide transitions, Ken Burns motion, Captions' },
-      { label: 'Sprite Sheets', value: 'Auto-packed grid PNG + game-engine-ready JSON frame coordinate atlas' },
-      { label: 'Frame Splitter', value: 'Split any Sprite Sheet (rows × cols) or animated GIF into individual PNG frames + ZIP' },
+      { label: 'Animated GIF Maker', value: 'Pure client-side gifenc encoder with custom speed (FPS), width, and instant preview' },
+      { label: 'Slideshow Video (WebM)', value: 'Browser Canvas MediaRecorder — 16:9, 9:16, 1:1 sizes, Fade/Slide transitions, Ken Burns Pan & Zoom, Captions' },
+      { label: 'Game Sprite Sheets', value: 'Auto-packed grid PNG + game-engine-ready JSON frame coordinate atlas' },
+      { label: 'Sheet Frame Splitter', value: 'Slice any sprite sheet (columns × rows) into individual numbered PNG frames + 1-click ZIP' },
     ],
     faqs: [
       {
-        question: 'Does creating a WebM video or GIF require FFmpeg on a server?',
-        answer: 'No. Animated GIFs are encoded in pure JavaScript with gifenc, and WebM videos are rendered frame-by-frame on an HTML5 Canvas and captured locally via the browser’s native MediaRecorder API.',
+        question: 'How do I turn my pictures into an animated GIF or slideshow video for free?',
+        answer:
+          'Add 2 or more photos at the top, pick either the "Animated GIF" or "Photo Video (WebM)" tab, adjust the speed or transitions, and click Create! Everything renders right in your browser with zero uploads or watermarks.',
       },
       {
-        question: 'Can I extract individual PNG frames from a sprite sheet?',
-        answer: 'Yes. Open the Frame Splitter tab, upload your sprite sheet (or multi-frame image), set columns and rows, preview every extracted frame, and download them all as a ZIP.',
+        question: 'Can I split a game sprite sheet into separate PNG images?',
+        answer:
+          'Yes! Open the "Split Sprite Sheet" tab, upload your sprite sheet, enter how many columns and rows it has, preview all extracted frames, and download them all in one ZIP.',
       },
     ],
     relatedSlugs: ['slice-export', 'brushes-vectors', 'studio', 'convert'],

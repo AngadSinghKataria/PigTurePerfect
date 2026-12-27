@@ -18,7 +18,7 @@ export const BlurFacesTool: React.FC = () => {
   const [intensity, setIntensity] = useState(18);
   const [drawShape, setDrawShape] = useState<'ellipse' | 'rect'>('ellipse');
   const [detecting, setDetecting] = useState(false);
-  const [status, setStatus] = useState('Click Auto-Detect Faces or drag directly over any face/plate to redact!');
+  const [status, setStatus] = useState('Click Auto-Find Faces or drag right over any face or license plate to hide it!');
 
   const viewRef = useRef<HTMLCanvasElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -28,7 +28,7 @@ export const BlurFacesTool: React.FC = () => {
     setSrcCanvas(c);
     setFileName(name);
     setRegions([]);
-    setStatus('Loaded locally! Hit Auto-Detect Faces or drag manual boxes over faces/plates.');
+    setStatus('Loaded safely on your device! Click Auto-Find Faces or drag boxes over anything to hide.');
   }, []);
 
   usePendingImage((c, name) => loadSource(c, name));
@@ -105,7 +105,7 @@ export const BlurFacesTool: React.FC = () => {
       <ImageDropzone
         onImageLoaded={loadSource}
         samplePreset="group-portrait"
-        sampleLabel="Load 3-Person Group Portrait Sample"
+        sampleLabel="Try 3-Person Group Photo Sample"
       />
     );
   }
@@ -114,28 +114,28 @@ export const BlurFacesTool: React.FC = () => {
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold">Privacy Redactor</h2>
+          <h2 className="font-display text-lg font-extrabold">Hide Faces &amp; Privacy</h2>
           <button type="button" onClick={() => setSrcCanvas(null)} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-            New Image
+            New Pic
           </button>
         </div>
 
         <button type="button" onClick={runAutoDetect} disabled={detecting} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
           <ScanFace className="h-4 w-4" />
-          {detecting ? 'Detecting Faces Locally...' : 'Auto-Detect Faces (Local AI)'}
+          {detecting ? 'Finding Faces on Your Device...' : 'Auto-Find Faces'}
         </button>
 
         {/* Privacy Style Picker */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Redaction Style
+            Cover Style
           </label>
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                ['blur', 'Gaussian Blur'],
-                ['pixelate', 'Pixelate / Mosaic'],
-                ['censor-black', 'Black Censor'],
+                ['blur', 'Smooth Blur'],
+                ['pixelate', 'Pixel Blocks'],
+                ['censor-black', 'Black Bar'],
                 ['censor-pink', 'Pink Oink Bar'],
                 ['pig-snout', 'Pig Face Sticker'],
               ] as const
@@ -157,7 +157,7 @@ export const BlurFacesTool: React.FC = () => {
         {(style === 'blur' || style === 'pixelate') && (
           <div>
             <label className="text-xs font-extrabold">
-              {style === 'blur' ? 'Blur Radius' : 'Mosaic Block Size'}: {intensity}px
+              {style === 'blur' ? 'Blur Strength' : 'Pixel Block Size'}: {intensity}px
             </label>
             <input type="range" min={6} max={42} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} className="pig-slider mt-1" />
           </div>
@@ -165,14 +165,14 @@ export const BlurFacesTool: React.FC = () => {
 
         <div>
           <label className="mb-1 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Manual Drag Shape
+            Draw Cover Shape
           </label>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setDrawShape('ellipse')} className={`comic-btn py-1.5 text-xs ${drawShape === 'ellipse' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
-              <Circle className="h-3.5 w-3.5" /> Ellipse
+              <Circle className="h-3.5 w-3.5" /> Oval
             </button>
             <button type="button" onClick={() => setDrawShape('rect')} className={`comic-btn py-1.5 text-xs ${drawShape === 'rect' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
-              <Square className="h-3.5 w-3.5" /> Rectangle
+              <Square className="h-3.5 w-3.5" /> Box
             </button>
           </div>
         </div>
@@ -181,7 +181,7 @@ export const BlurFacesTool: React.FC = () => {
         {regions.length > 0 && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-extrabold">
-              <span>Regions ({regions.length})</span>
+              <span>Covered Spots ({regions.length})</span>
               <button type="button" onClick={() => setRegions([])} className="underline text-[#FF5470]">
                 Clear All
               </button>
@@ -197,12 +197,12 @@ export const BlurFacesTool: React.FC = () => {
                     className="flex items-center gap-2"
                   >
                     <span className={`inline-block h-3 w-3 rounded-full border border-[#3B1F16] ${r.enabled ? 'bg-[#57CC99]' : 'bg-gray-300'}`} />
-                    Region #{i + 1} ({r.source})
+                    Spot #{i + 1} ({r.source === 'auto' ? 'found' : 'drawn'})
                   </button>
                   <button
                     type="button"
                     onClick={() => setRegions((prev) => prev.filter((x) => x.id !== r.id))}
-                    aria-label="Delete region"
+                    aria-label="Delete spot"
                   >
                     <Trash2 className="h-3.5 w-3.5 text-[#FF5470]" />
                   </button>
@@ -214,11 +214,11 @@ export const BlurFacesTool: React.FC = () => {
 
         <div className="flex items-center gap-2 rounded-xl border-2 border-[#3B1F16] bg-[#DCFCE7] p-2.5 text-xs font-extrabold text-[#14532D]">
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          EXIF &amp; GPS Metadata Automatically Stripped on Export
+          Removes hidden photo info (location &amp; camera details) automatically
         </div>
 
         <button type="button" onClick={handleExport} className="comic-btn comic-btn-green w-full py-2.5 text-sm">
-          <Download className="h-4 w-4" /> Export Privacy-Clean PNG
+          <Download className="h-4 w-4" /> Save Privacy-Safe PNG
         </button>
       </div>
 

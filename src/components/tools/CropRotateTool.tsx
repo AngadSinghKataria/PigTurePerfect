@@ -285,14 +285,14 @@ export const CropRotateTool: React.FC = () => {
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-extrabold">Crop &amp; Straighten</h2>
           <button type="button" onClick={() => setSrcCanvas(null)} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-            New Image
+            New Pic
           </button>
         </div>
 
         {/* Rotate & Flip */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Rotate &amp; Flip
+            Turn &amp; Flip
           </label>
           <div className="grid grid-cols-4 gap-2">
             <button type="button" onClick={() => setRot90((r) => (r + 270) % 360)} className="comic-btn comic-btn-white py-2 text-xs" title="Rotate 90° Left">
@@ -334,14 +334,14 @@ export const CropRotateTool: React.FC = () => {
               onChange={(e) => setAutoInnerBounds(e.target.checked)}
               className="h-4 w-4 accent-[#FF5470]"
             />
-            Auto Inner-Bounds Crop (no blank triangles!)
+            Auto-Trim Blank Corners (no empty triangles!)
           </label>
         </div>
 
         {/* Aspect Ratio Presets */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Aspect Ratio
+            Crop Shape (Aspect Ratio)
           </label>
           <div className="grid grid-cols-3 gap-1.5">
             {ASPECTS.map((a) => (
@@ -362,7 +362,7 @@ export const CropRotateTool: React.FC = () => {
         {/* Guides */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Composition Guide
+            Framing Grid
           </label>
           <div className="grid grid-cols-2 gap-1.5">
             {(
@@ -370,7 +370,7 @@ export const CropRotateTool: React.FC = () => {
                 ['thirds', 'Rule of Thirds'],
                 ['golden', 'Golden Spiral'],
                 ['diagonal', 'Diagonals'],
-                ['none', 'No Guide'],
+                ['none', 'No Grid'],
               ] as const
             ).map(([k, lbl]) => (
               <button
@@ -389,7 +389,7 @@ export const CropRotateTool: React.FC = () => {
 
         <button type="button" onClick={handleExport} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
           <Download className="h-4 w-4" />
-          Download Crop ({outW} × {outH} px)
+          Save Cropped Pic ({outW} × {outH} px)
         </button>
       </div>
 
@@ -398,10 +398,10 @@ export const CropRotateTool: React.FC = () => {
         <div className="mb-2 flex w-full items-center justify-between text-xs font-extrabold">
           <span className="flex items-center gap-1.5 text-[#3B1F16]">
             <Crop className="h-4 w-4 text-[#FF5470]" />
-            Drag pink corner handles or move inside the box
+            Drag pink corners or move inside the box to frame your pic
           </span>
           <span className="rounded-full border-2 border-[#3B1F16] bg-[#FFF0F6] px-3 py-0.5">
-            Output: {outW} × {outH} px
+            New Size: {outW} × {outH} px
           </span>
         </div>
         <div className="checkerboard-bg flex w-full items-center justify-center overflow-hidden rounded-2xl border-[2.5px] border-[#3B1F16] p-3">

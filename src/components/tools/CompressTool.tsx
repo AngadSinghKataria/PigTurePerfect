@@ -85,7 +85,7 @@ export const CompressTool: React.FC = () => {
         const q = encodeQuantizedPng(bmp, pngColors);
         return {
           blob: bytesToBlob(q.bytes, 'image/png'),
-          paramLabel: pngColors === 0 ? 'Lossless PNG' : `${pngColors}-color UPNG palette`,
+          paramLabel: pngColors === 0 ? 'Full Quality PNG' : `Smart PNG (${pngColors} colors)`,
         };
       }
 
@@ -117,7 +117,7 @@ export const CompressTool: React.FC = () => {
         );
         return {
           blob: res.output,
-          paramLabel: `Auto Q=${Math.round(res.parameterUsed * 100)}% (${res.iterations} steps)`,
+          paramLabel: `Auto-tuned Quality ${Math.round(res.parameterUsed * 100)}%`,
         };
       }
 
@@ -181,7 +181,7 @@ export const CompressTool: React.FC = () => {
         }}
         onMultipleFiles={handleMulti}
         samplePreset="sunset-raw"
-        sampleLabel="Load High-Res Sunset Sample"
+        sampleLabel="Try Sunset Photo Sample"
       />
     );
   }
@@ -196,9 +196,9 @@ export const CompressTool: React.FC = () => {
       {/* Controls */}
       <div className="comic-card space-y-5 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold">Compression Settings</h2>
+          <h2 className="font-display text-lg font-extrabold">Shrink Settings</h2>
           <label className="comic-btn comic-btn-sky cursor-pointer px-2.5 py-1 text-xs">
-            <Plus className="h-3.5 w-3.5" /> Add Files
+            <Plus className="h-3.5 w-3.5" /> Add Pics
             <input
               type="file"
               accept="image/*"
@@ -221,7 +221,7 @@ export const CompressTool: React.FC = () => {
               onClick={() => setFormat(f)}
               className={`comic-btn py-2 text-xs ${format === f ? 'comic-btn-pink' : 'comic-btn-white'}`}
             >
-              {f.toUpperCase()}
+              {f === 'jpeg' ? 'JPG' : f.toUpperCase()}
             </button>
           ))}
         </div>
@@ -233,21 +233,21 @@ export const CompressTool: React.FC = () => {
             onClick={() => setMode('quality')}
             className={`comic-btn py-2 text-xs ${mode === 'quality' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
           >
-            Quality / Palette
+            Quality Slider
           </button>
           <button
             type="button"
             onClick={() => setMode('target-kb')}
             className={`comic-btn py-2 text-xs ${mode === 'target-kb' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
           >
-            <Zap className="h-3.5 w-3.5" /> Target KB Search
+            <Zap className="h-3.5 w-3.5" /> Pick Exact Size (KB)
           </button>
         </div>
 
         {mode === 'target-kb' ? (
           <div className="rounded-2xl border-2 border-[#3B1F16] bg-[#FFF8D6] p-3.5">
             <label className="block font-display text-xs font-extrabold">
-              Target Max File Size (KB):
+              How Small? (Target Max Size in KB):
             </label>
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -258,7 +258,7 @@ export const CompressTool: React.FC = () => {
                 onChange={(e) => setTargetKb(Math.max(5, Number(e.target.value)))}
                 className="comic-input w-28 text-sm"
               />
-              <span className="text-xs font-bold text-[#5C3629]">KB (binary search auto-tunes quality)</span>
+              <span className="text-xs font-bold text-[#5C3629]">KB (auto-picks sharpest fit!)</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {[50, 100, 200, 500].map((kb) => (
@@ -276,8 +276,8 @@ export const CompressTool: React.FC = () => {
         ) : format === 'png' ? (
           <div>
             <div className="flex justify-between text-xs font-extrabold">
-              <span>PNG Palette Quantization (UPNG)</span>
-              <span>{pngColors === 0 ? 'Lossless' : `${pngColors} colors`}</span>
+              <span>Smart PNG Colors (Smaller = Tinier File)</span>
+              <span>{pngColors === 0 ? 'Full Quality' : `${pngColors} colors`}</span>
             </div>
             <input
               type="range"
@@ -292,7 +292,7 @@ export const CompressTool: React.FC = () => {
         ) : (
           <div>
             <div className="flex justify-between text-xs font-extrabold">
-              <span>Compression Quality</span>
+              <span>Picture Quality</span>
               <span>{quality}%</span>
             </div>
             <input
@@ -314,18 +314,18 @@ export const CompressTool: React.FC = () => {
             className="h-4 w-4 accent-[#15803D]"
           />
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          Strip EXIF, GPS &amp; Camera Metadata
+          Remove hidden photo info (location &amp; camera details)
         </label>
 
         {/* Savings Readout */}
         {activeItem?.compressedBlob && (
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-2.5">
-              <p className="text-[10px] font-extrabold uppercase text-[#6B4436]">Original</p>
+              <p className="text-[10px] font-extrabold uppercase text-[#6B4436]">Before</p>
               <p className="font-display text-sm font-extrabold">{formatBytes(activeItem.origBytes)}</p>
             </div>
             <div className="rounded-xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-2.5">
-              <p className="text-[10px] font-extrabold uppercase text-[#FF5470]">Compressed</p>
+              <p className="text-[10px] font-extrabold uppercase text-[#FF5470]">After</p>
               <p className="font-display text-sm font-extrabold">{formatBytes(activeItem.compressedBlob.size)}</p>
             </div>
             <div className="rounded-xl border-2 border-[#3B1F16] bg-[#57CC99] p-2.5">
@@ -348,13 +348,13 @@ export const CompressTool: React.FC = () => {
               className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
             >
               <Download className="h-4 w-4" />
-              Download Compressed Image
+              Save Smaller Pic
             </button>
           )}
           {items.length > 1 && (
             <button type="button" onClick={downloadZip} className="comic-btn comic-btn-green w-full py-2 text-sm">
               <Archive className="h-4 w-4" />
-              Download Batch ZIP ({items.length} images)
+              Save All ({items.length} pics) as ZIP
             </button>
           )}
         </div>
@@ -365,29 +365,29 @@ export const CompressTool: React.FC = () => {
         <div className="comic-card bg-white p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
             <span>
-              {activeItem?.name} {processing ? '• Optimizing...' : activeItem?.paramLabel ? `• ${activeItem.paramLabel}` : ''}
+              {activeItem?.name} {processing ? '• Shrinking...' : activeItem?.paramLabel ? `• ${activeItem.paramLabel}` : ''}
             </span>
             <button type="button" onClick={() => setItems([])} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-              Reset
+              Start Over
             </button>
           </div>
           {activeItem?.afterUrl ? (
             <BeforeAfterSlider
               beforeUrl={activeItem.beforeUrl}
               afterUrl={activeItem.afterUrl}
-              beforeLabel={`Original (${formatBytes(activeItem.origBytes)})`}
-              afterLabel={`Compressed (${formatBytes(activeItem.compressedBlob?.size ?? 0)})`}
+              beforeLabel={`Before (${formatBytes(activeItem.origBytes)})`}
+              afterLabel={`Smaller (${formatBytes(activeItem.compressedBlob?.size ?? 0)})`}
             />
           ) : (
             <div className="flex h-64 items-center justify-center font-display text-sm font-bold">
-              Compressing locally...
+              Shrinking right on your device...
             </div>
           )}
         </div>
 
         {items.length > 1 && (
           <div className="comic-card-pink p-4">
-            <p className="mb-2 font-display text-sm font-extrabold">Batch Files ({items.length}) — Click to Inspect</p>
+            <p className="mb-2 font-display text-sm font-extrabold">Your Pics ({items.length}) — Tap One to Compare</p>
             <div className="flex flex-wrap gap-2">
               {items.map((it) => (
                 <button

@@ -60,10 +60,10 @@ export const HomeLauncher: React.FC = () => {
         <div className="flex flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left">
           <div>
             <p className="font-display text-lg font-extrabold text-[#3B1F16]">
-              Quick Drop Image Launcher
+              Quick Start — Drop a Pic Here!
             </p>
             <p className="mt-0.5 text-xs font-bold text-[#6B4436] sm:text-sm">
-              Drop any photo here and jump straight into PigTure Studio or any specialized tool — stays 100% on your device!
+              Drop any photo and jump straight into PigTure Studio or any tool — 100% private on your device!
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -73,7 +73,7 @@ export const HomeLauncher: React.FC = () => {
               className="comic-btn comic-btn-primary text-sm"
             >
               <Upload className="h-4 w-4" />
-              Drop or Pick Photo
+              Drop or Pick a Pic
             </button>
             <button
               type="button"
@@ -84,7 +84,7 @@ export const HomeLauncher: React.FC = () => {
               className="comic-btn comic-btn-yellow text-sm"
             >
               <Sparkles className="h-4 w-4" />
-              Use Sample Photo
+              Try Sample Photo
             </button>
           </div>
         </div>
@@ -103,7 +103,7 @@ export const HomeLauncher: React.FC = () => {
                 </p>
                 <p className="inline-flex items-center gap-1 text-xs font-bold text-[#15803D]">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Stored locally in browser memory — pick where to open it!
+                  100% private on your device — pick a tool below!
                 </p>
               </div>
             </div>

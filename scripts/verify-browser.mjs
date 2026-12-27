@@ -96,11 +96,10 @@ try {
     }
   }
 
-  // 2. Crawl every single route for zero errors, valid SEO/AEO meta + JSON-LD
+  // 2. Crawl every single route on Desktop for zero errors, valid SEO/AEO meta + JSON-LD, footer credit & no overflow
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
-  // Block external Google Font requests only if offline? No, let them load or fail gracefully without counting as app error
   page.on('pageerror', (err) => errors.push(`PageError on ${page.url()}: ${err.message}`));
   page.on('console', (msg) => {
     const text = msg.text();
@@ -124,7 +123,7 @@ try {
   for (const route of ROUTES) {
     const url = `${ORIGIN}${BASE}${route}`;
     await page.goto(url, { waitUntil: 'networkidle' });
-    const seo = await page.evaluate(() => {
+    const check = await page.evaluate(() => {
       const title = document.title;
       const desc = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
       const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '';
@@ -134,21 +133,29 @@ try {
         const parsed = JSON.parse(el.textContent || '{}');
         return parsed['@type'];
       });
-      return { title, desc, canonical, ogImg, h1, jsonLds };
+      const footerText = document.querySelector('footer')?.textContent || '';
+      const hasOverflow = document.documentElement.scrollWidth > window.innerWidth + 2;
+      return { title, desc, canonical, ogImg, h1, jsonLds, footerText, hasOverflow };
     });
 
-    if (!seo.title || !seo.desc || !seo.canonical || !seo.ogImg || !seo.h1 || seo.jsonLds.length < 2) {
-      errors.push(`SEO incomplete on ${route}: ${JSON.stringify(seo)}`);
+    if (!check.title || !check.desc || !check.canonical || !check.ogImg || !check.h1 || check.jsonLds.length < 2) {
+      errors.push(`SEO incomplete on ${route}: ${JSON.stringify(check)}`);
     }
-    summary.push({ route, h1: seo.h1, schemas: seo.jsonLds });
+    if (!check.footerText.includes('Frolicking Piggy team')) {
+      errors.push(`Missing Frolicking Piggy team footer credit on ${route}`);
+    }
+    if (check.hasOverflow) {
+      errors.push(`Desktop horizontal overflow on ${route}`);
+    }
+    summary.push({ route, h1: check.h1, schemas: check.jsonLds });
   }
 
   // 3. E2E Interactive flows + Desktop Screenshots
   // Home Page
   await page.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'networkidle' });
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-home-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-home-desktop.png');
-  await page.getByRole('button', { name: /Use Sample Photo/i }).click();
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'friendly-home-desktop.png'), fullPage: false });
+  saveShotCopy('friendly-home-desktop.png');
+  await page.getByRole('button', { name: /Try Sample Photo/i }).click();
   await page.waitForSelector('text=Ready to edit:', { timeout: 5000 });
 
   // PigTure Studio
@@ -157,59 +164,51 @@ try {
   await page.getByRole('button', { name: '+ Shape' }).click();
   await page.getByRole('button', { name: /Grid/i }).click();
   await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-studio-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-studio-desktop.png');
 
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load Portrait Sample/i }).click();
-  await page.waitForSelector('text=Resize Controls', { timeout: 5000 });
-  await page.getByRole('button', { name: /Progressive Downscale/i }).click();
+  await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
+  await page.waitForSelector('text=Resize Settings', { timeout: 5000 });
+  await page.getByRole('button', { name: /Sharp Thumbnail/i }).click();
   await page.waitForTimeout(450);
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-resize-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-resize-desktop.png');
 
   // Image Compressor
   await page.goto(`${ORIGIN}${BASE}/compress/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load High-Res Sunset Sample/i }).click();
-  await page.waitForSelector('text=Target KB Search', { timeout: 5000 });
-  await page.getByRole('button', { name: /Target KB Search/i }).click();
+  await page.getByRole('button', { name: /Try Sunset Photo Sample/i }).click();
+  await page.waitForSelector('text=Pick Exact Size (KB)', { timeout: 5000 });
+  await page.getByRole('button', { name: /Pick Exact Size/i }).click();
   await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-compress-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-compress-desktop.png');
 
-  // Color, Camera Raw & 3D LUTs
+  // Color, Filters & Movie Looks (capture friendly-tool-desktop.png!)
   await page.goto(`${ORIGIN}${BASE}/color-camera-raw/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load Sunset Meadow RAW Sample/i }).click();
-  await page.getByRole('button', { name: '3D LUT', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
-  await page.getByRole('button', { name: '3D LUT', exact: true }).click();
+  await page.getByRole('button', { name: /Try Sunset Photo Sample/i }).click();
+  await page.getByRole('button', { name: 'Looks', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByRole('button', { name: 'Looks', exact: true }).click();
   await page.getByRole('button', { name: /Cinematic Teal & Orange/i }).click();
   await page.getByRole('button', { name: /Before\/After Split/i }).click();
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-color-luts-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-color-luts-desktop.png');
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'friendly-tool-desktop.png'), fullPage: false });
+  saveShotCopy('friendly-tool-desktop.png');
 
-  // Remove Watermark (Telea Inpainting)
+  // Magic Eraser (Remove Watermark)
   await page.goto(`${ORIGIN}${BASE}/remove-watermark/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load Watermarked Landscape Sample/i }).click();
-  await page.getByRole('button', { name: /Box Mask/i }).waitFor({ state: 'visible', timeout: 5000 });
-  await page.getByRole('button', { name: /Box Mask/i }).click();
+  await page.getByRole('button', { name: /Try Watermarked Photo Sample/i }).click();
+  await page.getByRole('button', { name: /Box Select/i }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByRole('button', { name: /Box Select/i }).click();
   await page.waitForTimeout(200);
 
   // Blur Faces with Pig Face Sticker
   await page.goto(`${ORIGIN}${BASE}/blur-faces/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load 3-Person Group Portrait Sample/i }).click();
-  await page.getByRole('button', { name: /Auto-Detect Faces/i }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByRole('button', { name: /Try 3-Person Group Photo Sample/i }).click();
+  await page.getByRole('button', { name: /Auto-Find Faces/i }).waitFor({ state: 'visible', timeout: 5000 });
   await page.getByRole('button', { name: /Pig Face Sticker/i }).click();
-  await page.getByRole('button', { name: /Auto-Detect Faces/i }).click();
+  await page.getByRole('button', { name: /Auto-Find Faces/i }).click();
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-blur-faces-desktop.png'), fullPage: false });
-  saveShotCopy('pigture-blur-faces-desktop.png');
 
-  // Asset Slicer — Custom Named Slices regression check
+  // Asset Slicer — Custom Boxes regression check (PR #3)
   await page.goto(`${ORIGIN}${BASE}/slice-export/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Load Artwork to Slice/i }).click();
-  await page.getByRole('button', { name: /Custom Named Slices/i }).click();
+  await page.getByRole('button', { name: /Try Sample Photo/i }).click();
+  await page.getByRole('button', { name: /Custom Boxes/i }).click();
   const slicerCanvas = page.locator('canvas').first();
   const slicerBox = await slicerCanvas.boundingBox();
   if (!slicerBox || slicerBox.width < 100) {
@@ -224,19 +223,27 @@ try {
     if (sliceCount !== 3) {
       errors.push(`Expected 3 custom slices after drag + Add Slice, found ${sliceCount}`);
     }
-    await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-slicer-custom-slices.png'), fullPage: false });
-    saveShotCopy('pigture-slicer-custom-slices.png');
   }
 
-  // Mobile Viewport Check (390x844)
+  // 4. Mobile Viewport Check (390x844) across all 17 routes + footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
-  mPage.on('pageerror', (err) => errors.push(`Mobile PageError: ${err.message}`));
-  await mPage.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'networkidle' });
-  const overflow = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
-  if (overflow) errors.push('Mobile home page has horizontal overflow');
-  await mPage.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-home-mobile.png'), fullPage: false });
-  saveShotCopy('pigture-home-mobile.png');
+  mPage.on('pageerror', (err) => errors.push(`Mobile PageError on ${mPage.url()}: ${err.message}`));
+
+  for (const route of ROUTES) {
+    await mPage.goto(`${ORIGIN}${BASE}${route}`, { waitUntil: 'networkidle' });
+    const mobileCheck = await mPage.evaluate(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 2;
+      const footerText = document.querySelector('footer')?.textContent || '';
+      return { overflow, hasTeam: footerText.includes('Frolicking Piggy team') };
+    });
+    if (mobileCheck.overflow) {
+      errors.push(`Mobile horizontal overflow on ${route}`);
+    }
+    if (!mobileCheck.hasTeam) {
+      errors.push(`Mobile missing Frolicking Piggy team footer credit on ${route}`);
+    }
+  }
   await mobileCtx.close();
 
   await context.close();
@@ -245,9 +252,9 @@ try {
   server.close();
 }
 
-console.log(`Verified ${summary.length} routes successfully.`);
+console.log(`Verified ${summary.length} routes on desktop and mobile successfully.`);
 if (errors.length > 0) {
   console.error('VERIFICATION ERRORS:\n' + errors.join('\n'));
   process.exit(1);
 }
-console.log('ZERO console errors, ZERO page errors, ZERO broken local assets, ALL SEO/AEO schemas valid!');
+console.log('ZERO console errors, ZERO page errors, ZERO layout overflow, ALL SEO/AEO schemas & Frolicking Piggy footer verified!');

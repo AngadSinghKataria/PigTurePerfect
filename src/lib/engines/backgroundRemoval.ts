@@ -633,7 +633,7 @@ export async function runLocalAiBackgroundRemoval(
   const { entry, fromCache } = await getOrCreateSession(preset, onProgress, options.signal);
   const ort = await loadOrtRuntime();
 
-  onProgress?.(74, `Running ${preset.shortLabel} neural segmentation (${entry.provider.toUpperCase()})...`);
+  onProgress?.(74, `Cutting out your subject on-device (${preset.shortLabel} · ${entry.provider.toUpperCase()})...`);
   const inputData = buildInputTensorData(sourceCanvas, preset.resolution, preset.normalization);
   const inputTensor = new ort.Tensor('float32', inputData, [1, 3, preset.resolution, preset.resolution]);
 
@@ -668,7 +668,7 @@ export async function runLocalAiBackgroundRemoval(
     }
   }
 
-  onProgress?.(88, 'Refining full-resolution edges & hair with Color Guided Filter...');
+  onProgress?.(88, 'Polishing fine hair, fur & crisp edges...');
   const norm1024 = normalizeModelMatte(rawOutput);
   const rawAlpha = resampleFloatChannelBilinear(
     norm1024,
@@ -684,8 +684,8 @@ export async function runLocalAiBackgroundRemoval(
   const elapsedMs = Math.round(performance.now() - t0);
 
   const providerLabel = activeProvider === 'webgpu' ? 'WebGPU' : 'WASM';
-  const cacheTag = fromCache ? 'cached' : 'freshly cached';
-  const note = `${preset.name} (${providerLabel}, ${cacheTag}) + Full-Res Guided Matting completed in ${(elapsedMs / 1000).toFixed(1)}s.`;
+  const cacheTag = fromCache ? 'cached' : 'saved in browser cache';
+  const note = `Cutout ready in ${(elapsedMs / 1000).toFixed(1)}s using ${preset.shortLabel} AI (${providerLabel}, ${cacheTag}) + Fine Hair Polish!`;
 
   onProgress?.(100, note);
   return {

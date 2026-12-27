@@ -10,19 +10,19 @@ import { withBase, absoluteUrl } from '@/lib/paths';
 const homeUrl = absoluteUrl('');
 const homeFaqs = [
   {
-    question: 'Is PigTure Perfect really 100% client-side with zero uploads?',
+    question: 'Do my photos really stay private on my own device?',
     answer:
-      'Yes. Every single tool on PigTure Perfect — including PigTure Studio layers, Lanczos-3 resizing, Telea watermark inpainting, .cube 3D LUTs, UPNG compression, PSD/TIFF/PDF conversion, local AI background removal, and face redaction — runs strictly inside your web browser using HTML5 Canvas, TypeScript, WebAssembly, and local APIs. Zero images are ever uploaded to any server.',
+      'Yes! Every single tool on PigTure Perfect — from removing backgrounds and blurring faces to shrinking file sizes, editing in layers, adding filters, and converting PNG/JPG/WebP/PDF/PSD — runs 100% right inside your browser. Your pics are never uploaded to any server.',
   },
   {
-    question: 'Is PigTure Perfect free to use without creating an account?',
+    question: 'Is PigTure Perfect free to use without signing up?',
     answer:
-      'Yes. PigTure Perfect is completely free, open-access, requires zero login or subscription, adds zero watermarks to your exports, and works directly from GitHub Pages.',
+      'Totally free! No account, no paywall, no credit card, and no annoying watermarks stamped on your saved pictures. Just drop a photo and start editing right away on your phone, tablet, or computer.',
   },
   {
-    question: 'What pro file formats can PigTure Perfect export locally?',
+    question: 'What can I make and save with PigTure Perfect?',
     answer:
-      'PigTure Perfect exports PNG, JPEG, WebP, 32-bit BMP, multi-size ICO, animated GIF, multi-layer Adobe PSD (via ag-psd), TIFF (via UTIF), high-DPI PDF (via jsPDF), SVG vector paths, WebM videos, sprite sheets with JSON atlases, and reusable .pigture.json studio project files.',
+      'You can remove backgrounds, blur faces (or add pig stickers!), shrink pics to fit Discord or email limits, cut Instagram 3×3 grids, erase photobombers, add curved meme text, apply movie-style filters (.cube LUTs), make looping GIFs and slideshow videos, and save as PNG, JPG, WebP, GIF, PDF, layered Photoshop PSD, TIFF, ICO, SVG, or WebM.',
   },
 ];
 
@@ -37,7 +37,7 @@ const schemas = [
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description:
-      'PigTure Perfect is a free, 100% client-side cartoon-themed image editing studio and 16-tool creative suite running locally in your browser with zero uploads.',
+      'PigTure Perfect is a free, super-friendly, 100% private online photo editor and 16-tool creative studio by the Frolicking Piggy team. Edit in layers, remove backgrounds, blur faces, shrink file sizes, convert formats, and make GIFs right in your browser with zero uploads.',
     featureList: TOOLS.map((t) => t.name),
   },
   {
@@ -51,7 +51,11 @@ const schemas = [
   },
 ];
 
-const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & Motion'] as const;
+const categories = [
+  'Resize, Crop & Convert',
+  'Cut Out, Erase & Privacy',
+  'Filters, Draw, Text & GIFs',
+] as const;
 const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
 ---
 
@@ -59,8 +63,8 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
 <html lang="en">
   <head>
     <BaseHead
-      title="PigTure Perfect — 100% Local Client-Side Image Studio & 16 Free Browser Photo Tools"
-      description="Edit photos, non-destructive layers, PSD/TIFF/PDF exports, Lanczos-3 resize, target-KB compression, local AI background removal, watermark inpainting, face blur, and .cube 3D LUTs — 100% locally in your browser with zero uploads."
+      title="PigTure Perfect — Free Private Online Photo Editor & 16 Fun Image Tools (No Sign-Up)"
+      description="Edit photos for free right in your browser — 100% private on your device with zero uploads! Remove backgrounds, blur faces, shrink file sizes for Discord/email, edit in layers, erase photobombers, add filters & meme text, convert PNG/JPG/WebP/PDF/PSD, and make GIFs."
       canonicalPath=""
       schemas={schemas}
     />
@@ -75,27 +79,27 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
           <div class="text-center lg:col-span-8 lg:text-left">
             <div class="mb-3 flex flex-wrap items-center justify-center gap-2 lg:justify-start">
               <span class="comic-sticker bg-[#FFD23F] text-xs text-[#3B1F16]">
-                16 Pro Tools • 100% Free
+                16 Free Photo Tools • No Sign-Up
               </span>
               <span class="comic-pill bg-[#DCFCE7] text-[#14532D]">
-                Zero Server Uploads • Runs Offline in Your Browser
+                100% Private on Your Device • Your Pics Never Leave Your Browser!
               </span>
             </div>
 
             <h1 class="font-display text-4xl font-extrabold leading-tight text-[#3B1F16] sm:text-5xl lg:text-6xl">
-              Make Every Pixel <span class="text-[#FF5470]">PigTure Perfect!</span>
+              Make Every Pic <span class="text-[#FF5470]">PigTure Perfect!</span>
             </h1>
 
             <p class="mt-4 max-w-2xl text-base font-bold text-[#5C3629] sm:text-lg">
-              A joyously unorthodox, pro-grade image studio &amp; creative toolkit that runs <strong>100% locally on your device</strong>. Non-destructive layers, layered PSD export, Lanczos-3 resizing, Telea watermark removal, 3D LUTs, face redaction &amp; more — without a single byte leaving your browser.
+              A super fun, easy-to-use photo studio that runs <strong>100% privately on your device</strong>. Cut out backgrounds, blur faces, shrink pics for Discord or email, erase photobombers, add glow-up filters, make GIFs, or edit in layers — totally free with zero uploads.
             </p>
 
             <div class="mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
               <a href={withBase('studio/')} class="comic-btn comic-btn-primary px-6 py-3 text-base">
-                Launch PigTure Studio →
+                Open PigTure Studio →
               </a>
               <a href="#all-tools" class="comic-btn comic-btn-yellow px-5 py-3 text-base">
-                Browse All 16 Tools
+                Explore All 16 Tools
               </a>
             </div>
           </div>
@@ -103,7 +107,7 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
           <div class="flex flex-col items-center justify-center lg:col-span-4">
             <PigMascot variant="artist" size={200} />
             <div class="speech-bubble mt-2 max-w-xs text-center text-xs font-extrabold text-[#3B1F16]">
-              “Oink! Drop any photo below — your files stay locked safely inside your browser tab!”
+              “Oink! Drop any pic below to start editing — your photos stay 100% private on your own device!”
             </div>
           </div>
         </div>
@@ -121,7 +125,7 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
             <PigMascot variant="studio" size={160} />
           </div>
           <div class="md:col-span-9">
-            <span class="comic-sticker mb-2 bg-[#FF5470] text-xs text-white">Flagship Non-Destructive Editor</span>
+            <span class="comic-sticker mb-2 bg-[#FF5470] text-xs text-white">All-in-One Layer Studio</span>
             <h2 class="font-display text-2xl font-extrabold text-[#3B1F16] sm:text-3xl">
               {studioTool.name}
             </h2>
@@ -129,15 +133,15 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
               {studioTool.tagline}
             </p>
             <div class="mt-3 flex flex-wrap gap-2 text-xs font-extrabold">
-              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">16 Blend Modes</span>
-              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Layer &amp; Vector Masks</span>
-              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Marching Ants Selections</span>
-              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">4-Corner Perspective Warp</span>
-              <span class="rounded-full border-2 border-[#3B1F16] bg-[#57CC99] px-3 py-1">Export Layered PSD / TIFF / PDF</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">16 Blend Styles</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Hide &amp; Reveal Masks</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">Magic Wand &amp; Cutouts</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-white px-3 py-1">4-Corner 3D Tilt</span>
+              <span class="rounded-full border-2 border-[#3B1F16] bg-[#57CC99] px-3 py-1">Save PNG / JPG / PDF / Layered PSD</span>
             </div>
             <div class="mt-5">
               <a href={withBase('studio/')} class="comic-btn comic-btn-primary text-sm">
-                Open PigTure Studio Now →
+                Start Editing in PigTure Studio →
               </a>
             </div>
           </div>
@@ -180,8 +184,8 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
                   </div>
 
                   <div class="mt-4 flex items-center justify-between border-t-2 border-[#3B1F16]/10 pt-3">
-                    <span class="text-[11px] font-extrabold text-[#15803D]">100% Client-Side</span>
-                    <span class="font-display text-xs font-extrabold text-[#FF5470]">Launch Tool →</span>
+                    <span class="text-[11px] font-extrabold text-[#15803D]">100% Private</span>
+                    <span class="font-display text-xs font-extrabold text-[#FF5470]">Open Tool →</span>
                   </div>
                 </a>
               ))}
@@ -198,14 +202,14 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
             What Is PigTure Perfect?
           </h2>
           <p class="mt-3 text-sm leading-relaxed font-semibold text-[#4B2B20] sm:text-base">
-            <strong>PigTure Perfect</strong> is a privacy-first, zero-backend browser image editing suite hosted statically on GitHub Pages. Unlike cloud editors that upload your personal photos to remote servers, PigTure Perfect executes every algorithm — from Lanczos-3 resampling, 3×3 projective homography deskewing, and Telea Fast Marching inpainting to UPNG palette quantization, opentype.js font glyph extraction, layered PSD writing, and `.cube` 3D LUT color grading — strictly on your own CPU and GPU inside your browser tab.
+            <strong>PigTure Perfect</strong> is a free, super-approachable photo editor and 16-tool creative studio built by the Frolicking Piggy team. Unlike regular editing sites that upload your personal photos to someone else’s server, PigTure Perfect does every edit right inside your own browser tab — whether you’re removing a background, blurring faces, shrinking a picture for Discord or email, slicing an Instagram 3×3 grid, erasing a photobomber, adding movie-style `.cube` filters, or exporting PNG, JPG, WebP, GIF, PDF, TIFF, SVG, and layered Photoshop PSD files.
           </p>
           <div class="mt-5 grid gap-3 sm:grid-cols-2">
             {[
-              ['Zero Cloud Uploads', 'Private family photos, IDs, receipts, and client proofs never touch a remote server.'],
-              ['Pro Math Engines', 'Real Lanczos-3, Catmull-Rom bicubic, DLT homography, Telea FMM, and trilinear 3D LUTs.'],
-              ['Pro File Formats', 'Export layered PSD, print TIFF, high-DPI PDF, multi-size ICO, GIF, WebM, SVG, and ZIPs.'],
-              ['Instant 1-Click Samples', 'Every tool includes a rich built-in sample image so you can test features immediately.'],
+              ['100% Private on Your Device', 'Family photos, school projects, IDs, and memes never leave your browser tab.'],
+              ['Easy for Beginners, Powerful for Pros', 'Plain-English sliders up front — with pro engines (Lanczos-3, Telea fill, 3D LUTs & PSD) under the hood.'],
+              ['Every File Format You Need', 'Save PNG, JPG, WebP, GIF, WebM video, PDF, SVG, ICO, TIFF, layered PSD, and ZIP packs.'],
+              ['Try Any Tool in 1 Click', 'Every single tool has a fun built-in sample photo so you can test it out immediately.'],
             ].map(([title, desc]) => (
               <div class="rounded-2xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-3.5">
                 <h3 class="font-display text-sm font-extrabold text-[#FF5470]">{title}</h3>
@@ -217,7 +221,7 @@ const studioTool = TOOLS.find((t) => t.slug === 'studio')!;
 
         <section class="comic-card-pink p-6 lg:col-span-5">
           <h2 class="font-display text-2xl font-extrabold text-[#3B1F16]">
-            Frequently Asked Questions
+            Common Questions
           </h2>
           <div class="mt-4 space-y-3">
             {homeFaqs.map((faq) => (

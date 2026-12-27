@@ -209,7 +209,7 @@ export const PerspectiveTool: React.FC = () => {
       <ImageDropzone
         onImageLoaded={loadSource}
         samplePreset="tilted-document"
-        sampleLabel="Load Tilted Receipt Sample"
+        sampleLabel="Try Tilted Receipt Sample"
       />
     );
   }
@@ -223,21 +223,22 @@ export const PerspectiveTool: React.FC = () => {
             onClick={() => setMode('deskew')}
             className={`comic-btn text-xs ${mode === 'deskew' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
           >
-            Document Deskew / Flatten
+            Flatten Crooked Page
           </button>
           <button
             type="button"
             onClick={() => setMode('free-warp')}
             className={`comic-btn text-xs ${mode === 'free-warp' ? 'comic-btn-pink' : 'comic-btn-white'}`}
           >
-            Free 3D Perspective Warp
+            Free 3D Tilt
           </button>
           <button
             type="button"
             onClick={() => setSampling((s) => (s === 'bicubic' ? 'bilinear' : 'bicubic'))}
             className="comic-btn comic-btn-white text-xs"
+            title="Switch between smoother Bicubic or faster Bilinear rendering"
           >
-            Sampling: {sampling === 'bicubic' ? 'Bicubic' : 'Bilinear'}
+            Quality: {sampling === 'bicubic' ? 'Smooth (Bicubic)' : 'Fast (Bilinear)'}
           </button>
           <button
             type="button"
@@ -267,10 +268,10 @@ export const PerspectiveTool: React.FC = () => {
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={() => setSrcCanvas(null)} className="comic-btn comic-btn-white text-xs">
-            New Image
+            New Pic
           </button>
           <button type="button" onClick={handleExport} className="comic-btn comic-btn-primary text-xs">
-            <Download className="h-4 w-4" /> Export Full-Res PNG
+            <Download className="h-4 w-4" /> Save Full-Size PNG
           </button>
         </div>
       </div>
@@ -279,7 +280,7 @@ export const PerspectiveTool: React.FC = () => {
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="comic-card bg-white p-4">
           <p className="mb-2 font-display text-sm font-extrabold text-[#3B1F16]">
-            1. Drag the 4 Corner Pins ({mode === 'deskew' ? 'Outline the skewed document' : 'Shape the 3D warp'})
+            1. Drag the 4 Yellow Corner Pins ({mode === 'deskew' ? 'Line them up on the 4 corners' : 'Pull corners into a 3D angle'})
           </p>
           <div className="checkerboard-bg flex items-center justify-center rounded-2xl border-2 border-[#3B1F16] p-2">
             <canvas
@@ -322,7 +323,7 @@ export const PerspectiveTool: React.FC = () => {
 
         <div className="comic-card-pink p-4">
           <p className="mb-2 font-display text-sm font-extrabold text-[#3B1F16]">
-            2. Live Projective Homography Output
+            2. Live Fixed Result
           </p>
           <div className="checkerboard-bg flex min-h-[300px] items-center justify-center rounded-2xl border-2 border-[#3B1F16] p-2">
             {outUrl && (
@@ -335,19 +336,19 @@ export const PerspectiveTool: React.FC = () => {
       {/* Extra Affine Controls */}
       <div className="comic-card grid gap-4 bg-white p-4 sm:grid-cols-4">
         <div>
-          <label className="text-xs font-extrabold">Skew X: {skewX}%</label>
+          <label className="text-xs font-extrabold">Slant Left/Right: {skewX}%</label>
           <input type="range" min={-50} max={50} value={skewX} onChange={(e) => setSkewX(Number(e.target.value))} className="pig-slider mt-1" />
         </div>
         <div>
-          <label className="text-xs font-extrabold">Skew Y: {skewY}%</label>
+          <label className="text-xs font-extrabold">Slant Up/Down: {skewY}%</label>
           <input type="range" min={-50} max={50} value={skewY} onChange={(e) => setSkewY(Number(e.target.value))} className="pig-slider mt-1" />
         </div>
         <div>
-          <label className="text-xs font-extrabold">Rotation: {rotation}°</label>
+          <label className="text-xs font-extrabold">Spin (Rotate): {rotation}°</label>
           <input type="range" min={-45} max={45} value={rotation} onChange={(e) => setRotation(Number(e.target.value))} className="pig-slider mt-1" />
         </div>
         <div>
-          <label className="text-xs font-extrabold">Scale: {Math.round(scale * 100)}%</label>
+          <label className="text-xs font-extrabold">Zoom: {Math.round(scale * 100)}%</label>
           <input type="range" min={0.5} max={1.6} step={0.05} value={scale} onChange={(e) => setScale(Number(e.target.value))} className="pig-slider mt-1" />
         </div>
       </div>

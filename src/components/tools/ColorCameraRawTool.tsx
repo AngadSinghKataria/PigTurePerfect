@@ -143,7 +143,7 @@ export const ColorCameraRawTool: React.FC = () => {
       <ImageDropzone
         onImageLoaded={loadSource}
         samplePreset="sunset-raw"
-        sampleLabel="Load Sunset Meadow RAW Sample"
+        sampleLabel="Try Sunset Photo Sample"
       />
     );
   }
@@ -155,7 +155,7 @@ export const ColorCameraRawTool: React.FC = () => {
         <div className="comic-card bg-white p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="font-display text-sm font-extrabold">
-              Non-Destructive Preview {activeLut ? `• LUT: ${activeLut.title}` : ''}
+              Live Glow-Up Preview {activeLut ? `• Look: ${activeLut.title}` : ''}
             </span>
             <div className="flex flex-wrap gap-2">
               <button
@@ -176,13 +176,13 @@ export const ColorCameraRawTool: React.FC = () => {
                 <RotateCcw className="h-3.5 w-3.5" /> Reset All
               </button>
               <button type="button" onClick={() => setSrcCanvas(null)} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-                New
+                New Pic
               </button>
             </div>
           </div>
 
           {splitCompare && beforeUrl && afterUrl ? (
-            <BeforeAfterSlider beforeUrl={beforeUrl} afterUrl={afterUrl} beforeLabel="Original" afterLabel="Graded" />
+            <BeforeAfterSlider beforeUrl={beforeUrl} afterUrl={afterUrl} beforeLabel="Before" afterLabel="Glow-Up" />
           ) : (
             <div className="checkerboard-bg flex min-h-[340px] items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] p-3">
               {afterUrl && (
@@ -195,8 +195,8 @@ export const ColorCameraRawTool: React.FC = () => {
         {/* Live RGB Histogram */}
         <div className="comic-card-pink p-3.5">
           <div className="mb-1.5 flex items-center justify-between text-xs font-extrabold">
-            <span>Live RGB Histogram</span>
-            <span className="text-[#5C3629]">Source: {srcCanvas.width} × {srcCanvas.height}px (Full-Res Export)</span>
+            <span>Live Light &amp; Color Graph (Histogram)</span>
+            <span className="text-[#5C3629]">Full Size: {srcCanvas.width} × {srcCanvas.height}px</span>
           </div>
           <canvas ref={histCanvasRef} width={512} height={82} className="w-full rounded-xl border-2 border-[#3B1F16]" />
         </div>
@@ -208,11 +208,11 @@ export const ColorCameraRawTool: React.FC = () => {
         <div className="grid grid-cols-5 gap-1">
           {(
             [
-              ['basic', 'RAW'],
+              ['basic', 'Glow-Up'],
               ['curves', 'Curves'],
-              ['hsl', 'HSL'],
+              ['hsl', 'Colors'],
               ['mixer', 'Mixer'],
-              ['luts', '3D LUT'],
+              ['luts', 'Looks'],
             ] as const
           ).map(([id, lbl]) => (
             <button
@@ -233,21 +233,21 @@ export const ColorCameraRawTool: React.FC = () => {
           <div className="max-h-[450px] space-y-2.5 overflow-y-auto pr-1">
             {(
               [
-                ['exposure', 'Exposure (EV)', -2.5, 2.5, 0.05],
-                ['contrast', 'Contrast', -100, 100, 1],
-                ['highlights', 'Highlights', -100, 100, 1],
-                ['shadows', 'Shadows', -100, 100, 1],
-                ['whites', 'Whites', -100, 100, 1],
-                ['blacks', 'Blacks', -100, 100, 1],
-                ['temperature', 'Temperature', -100, 100, 1],
-                ['tint', 'Tint', -100, 100, 1],
-                ['vibrance', 'Vibrance', -100, 100, 1],
-                ['saturation', 'Saturation', -100, 100, 1],
-                ['clarity', 'Clarity / Structure', 0, 100, 1],
+                ['exposure', 'Brightness (Exposure)', -2.5, 2.5, 0.05],
+                ['contrast', 'Contrast (Punch)', -100, 100, 1],
+                ['highlights', 'Bright Spots (Highlights)', -100, 100, 1],
+                ['shadows', 'Dark Areas (Shadows)', -100, 100, 1],
+                ['whites', 'Brightest Whites', -100, 100, 1],
+                ['blacks', 'Deepest Blacks', -100, 100, 1],
+                ['temperature', 'Warmth (Cool ↔ Warm)', -100, 100, 1],
+                ['tint', 'Color Tint (Green ↔ Pink)', -100, 100, 1],
+                ['vibrance', 'Color Pop (Vibrance)', -100, 100, 1],
+                ['saturation', 'Color Strength (Saturation)', -100, 100, 1],
+                ['clarity', 'Crisp Details (Clarity)', 0, 100, 1],
                 ['sharpen', 'Sharpen', 0, 100, 1],
-                ['denoise', 'Denoise (Bilateral)', 0, 100, 1],
-                ['vignette', 'Vignette', -100, 100, 1],
-                ['grain', 'Film Grain', 0, 100, 1],
+                ['denoise', 'Smooth Grain (Denoise)', 0, 100, 1],
+                ['vignette', 'Edge Shadow (Vignette)', -100, 100, 1],
+                ['grain', 'Retro Film Grain', 0, 100, 1],
               ] as const
             ).map(([key, label, min, max, step]) => (
               <div key={key}>
@@ -355,17 +355,17 @@ export const ColorCameraRawTool: React.FC = () => {
 
             {/* Levels */}
             <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-3">
-              <p className="font-display text-xs font-extrabold">Levels (Input Black / Gamma / White)</p>
+              <p className="font-display text-xs font-extrabold">Light Levels (Shadows / Midtones / Highlights)</p>
               <div>
-                <label className="text-xs font-bold">Black Point: {params.levelsInBlack}</label>
+                <label className="text-xs font-bold">Darkest Shadow: {params.levelsInBlack}</label>
                 <input type="range" min={0} max={200} value={params.levelsInBlack} onChange={(e) => updateParam('levelsInBlack', Number(e.target.value))} className="pig-slider" />
               </div>
               <div>
-                <label className="text-xs font-bold">Midtone Gamma: {params.levelsGamma.toFixed(2)}</label>
+                <label className="text-xs font-bold">Midtone Brightness: {params.levelsGamma.toFixed(2)}</label>
                 <input type="range" min={0.3} max={2.5} step={0.05} value={params.levelsGamma} onChange={(e) => updateParam('levelsGamma', Number(e.target.value))} className="pig-slider" />
               </div>
               <div>
-                <label className="text-xs font-bold">White Point: {params.levelsInWhite}</label>
+                <label className="text-xs font-bold">Brightest White: {params.levelsInWhite}</label>
                 <input type="range" min={55} max={255} value={params.levelsInWhite} onChange={(e) => updateParam('levelsInWhite', Number(e.target.value))} className="pig-slider" />
               </div>
             </div>
@@ -393,7 +393,7 @@ export const ColorCameraRawTool: React.FC = () => {
             {(['hue', 'sat', 'lum'] as const).map((field) => (
               <div key={field}>
                 <div className="flex justify-between text-xs font-extrabold capitalize">
-                  <span>{activeHslBand} {field === 'hue' ? 'Hue' : field === 'sat' ? 'Saturation' : 'Luminance'}</span>
+                  <span>{activeHslBand} {field === 'hue' ? 'Color Shift (Hue)' : field === 'sat' ? 'Color Pop (Sat)' : 'Brightness (Lum)'}</span>
                   <span>{params.hsl[activeHslBand][field]}</span>
                 </div>
                 <input
@@ -459,7 +459,7 @@ export const ColorCameraRawTool: React.FC = () => {
         {tab === 'luts' && (
           <div className="space-y-3">
             <label className="comic-btn comic-btn-sky w-full cursor-pointer py-2 text-xs">
-              <Upload className="h-4 w-4" /> Upload Custom .cube 3D LUT
+              <Upload className="h-4 w-4" /> Upload Custom .cube Filter (3D LUT)
               <input
                 type="file"
                 accept=".cube,.CUBE"
@@ -474,7 +474,7 @@ export const ColorCameraRawTool: React.FC = () => {
             {lutError && <p className="text-xs font-bold text-red-700">{lutError}</p>}
 
             <div>
-              <label className="text-xs font-extrabold">LUT Intensity: {Math.round(params.lutIntensity * 100)}%</label>
+              <label className="text-xs font-extrabold">Filter Strength: {Math.round(params.lutIntensity * 100)}%</label>
               <input
                 type="range"
                 min={0}
@@ -495,7 +495,7 @@ export const ColorCameraRawTool: React.FC = () => {
                     selectedLutId === 'custom' ? 'bg-[#FFD23F]' : 'bg-[#FFF0F6]'
                   }`}
                 >
-                  Custom: {customLut.title} ({customLut.size}³)
+                  Custom Filter: {customLut.title}
                 </button>
               )}
               {BUILTIN_LUTS.map((preset) => (
@@ -522,7 +522,7 @@ export const ColorCameraRawTool: React.FC = () => {
         )}
 
         <button type="button" onClick={handleExport} className="comic-btn comic-btn-primary mt-auto w-full py-2.5 text-sm">
-          <Download className="h-4 w-4" /> Export Full-Resolution PNG
+          <Download className="h-4 w-4" /> Save Full-Quality PNG
         </button>
       </div>
     </div>

@@ -33,16 +33,16 @@ interface QueueItem {
 }
 
 const FORMATS: Array<{ id: SupportedExportFormat; label: string; badge: string }> = [
-  { id: 'png', label: 'PNG', badge: 'Lossless' },
-  { id: 'jpeg', label: 'JPEG', badge: 'Photo' },
-  { id: 'webp', label: 'WebP', badge: 'Modern Web' },
-  { id: 'bmp', label: 'BMP', badge: '32-bit DIB' },
-  { id: 'ico', label: 'ICO', badge: 'Multi-Size' },
-  { id: 'gif', label: 'GIF', badge: 'gifenc' },
-  { id: 'tiff', label: 'TIFF', badge: 'UTIF Print' },
-  { id: 'pdf', label: 'PDF', badge: 'jsPDF' },
-  { id: 'psd', label: 'PSD', badge: 'ag-psd' },
-  { id: 'svg', label: 'SVG', badge: 'Vector/Wrap' },
+  { id: 'png', label: 'PNG', badge: 'Crisp & Clear' },
+  { id: 'jpeg', label: 'JPG', badge: 'Everyday Photo' },
+  { id: 'webp', label: 'WebP', badge: 'Tiny & Fast' },
+  { id: 'bmp', label: 'BMP', badge: 'Classic Bitmap' },
+  { id: 'ico', label: 'ICO', badge: 'Website Icon' },
+  { id: 'gif', label: 'GIF', badge: 'Shareable' },
+  { id: 'tiff', label: 'TIFF', badge: 'Pro Print' },
+  { id: 'pdf', label: 'PDF', badge: 'Document' },
+  { id: 'psd', label: 'PSD', badge: 'Photoshop' },
+  { id: 'svg', label: 'SVG', badge: 'Shapes / Vector' },
 ];
 
 export const ConvertTool: React.FC = () => {
@@ -188,13 +188,13 @@ export const ConvertTool: React.FC = () => {
           }}
           onMultipleFiles={handleMultipleFiles}
           samplePreset="barn-portrait"
-          sampleLabel="Load Sample Image to Convert"
+          sampleLabel="Try Sample Photo"
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Format Picker */}
           <div className="comic-card space-y-5 bg-white p-5 lg:col-span-5">
-            <h2 className="font-display text-lg font-extrabold text-[#3B1F16]">Target Output Format</h2>
+            <h2 className="font-display text-lg font-extrabold text-[#3B1F16]">Pick New Format</h2>
             <div className="grid grid-cols-2 gap-2">
               {FORMATS.map((f) => (
                 <button
@@ -217,7 +217,7 @@ export const ConvertTool: React.FC = () => {
 
             {(targetFormat === 'jpeg' || targetFormat === 'webp') && (
               <div>
-                <label className="text-xs font-extrabold">Encoder Quality: {quality}%</label>
+                <label className="text-xs font-extrabold">Picture Quality: {quality}%</label>
                 <input
                   type="range"
                   min={20}
@@ -231,26 +231,26 @@ export const ConvertTool: React.FC = () => {
 
             {targetFormat === 'svg' && (
               <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-3">
-                <p className="font-display text-xs font-extrabold">SVG Conversion Mode</p>
+                <p className="font-display text-xs font-extrabold">SVG Style</p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setSvgMode('posterized')}
                     className={`comic-btn py-1.5 text-xs ${svgMode === 'posterized' ? 'comic-btn-pink' : 'comic-btn-white'}`}
                   >
-                    Vector Trace
+                    Trace Shapes
                   </button>
                   <button
                     type="button"
                     onClick={() => setSvgMode('embedded')}
                     className={`comic-btn py-1.5 text-xs ${svgMode === 'embedded' ? 'comic-btn-pink' : 'comic-btn-white'}`}
                   >
-                    Embedded SVG
+                    Wrap Image
                   </button>
                 </div>
                 {svgMode === 'posterized' && (
                   <div>
-                    <label className="text-xs font-bold">Color Quantization Levels: {svgColors}</label>
+                    <label className="text-xs font-bold">Number of Colors: {svgColors}</label>
                     <input
                       type="range"
                       min={2}
@@ -272,7 +272,7 @@ export const ConvertTool: React.FC = () => {
                 className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
               >
                 <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-                {busy ? 'Converting locally...' : `Convert ${items.length} File${items.length > 1 ? 's' : ''} to ${targetFormat.toUpperCase()}`}
+                {busy ? 'Converting on your device...' : `Convert ${items.length} Pic${items.length > 1 ? 's' : ''} to ${targetFormat === 'jpeg' ? 'JPG' : targetFormat.toUpperCase()}`}
               </button>
 
               {doneCount > 0 && (
@@ -282,7 +282,7 @@ export const ConvertTool: React.FC = () => {
                   className="comic-btn comic-btn-green w-full py-2.5 text-sm"
                 >
                   <Archive className="h-4 w-4" />
-                  Download All ({doneCount}) as ZIP
+                  Save All ({doneCount}) as ZIP
                 </button>
               )}
             </div>
@@ -291,10 +291,10 @@ export const ConvertTool: React.FC = () => {
           {/* File Queue */}
           <div className="comic-card space-y-4 bg-white p-5 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-extrabold">Batch Queue ({items.length})</h2>
+              <h2 className="font-display text-lg font-extrabold">Your Pics ({items.length})</h2>
               <div className="flex gap-2">
                 <label className="comic-btn comic-btn-sky cursor-pointer px-3 py-1.5 text-xs">
-                  <Plus className="h-3.5 w-3.5" /> Add More Files
+                  <Plus className="h-3.5 w-3.5" /> Add More Pics
                   <input
                     type="file"
                     accept="image/*,.tif,.tiff,.psd"

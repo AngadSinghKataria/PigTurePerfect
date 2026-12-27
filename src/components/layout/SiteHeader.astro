@@ -7,7 +7,11 @@ interface Props {
 }
 
 const { activeSlug = '' } = Astro.props;
-const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & Motion'] as const;
+const categories = [
+  'Resize, Crop & Convert',
+  'Cut Out, Erase & Privacy',
+  'Filters, Draw, Text & GIFs',
+] as const;
 ---
 
 <header class="sticky top-0 z-40 border-b-[3px] border-[#3B1F16] bg-[#FFF0F6]/95 backdrop-blur-md">
@@ -30,7 +34,7 @@ const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & M
         <span class="font-display text-xl font-extrabold tracking-tight text-[#3B1F16]">
           PigTure <span class="text-[#FF5470]">Perfect</span>
         </span>
-        <span class="text-[11px] font-extrabold text-[#7C4A3B]">100% Local Image Studio</span>
+        <span class="text-[11px] font-extrabold text-[#7C4A3B]">Free Private Photo Studio</span>
       </span>
     </a>
 
@@ -52,7 +56,7 @@ const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & M
         href={withBase('compress/')}
         class={`comic-btn text-xs ${activeSlug === 'compress' ? 'comic-btn-pink' : 'comic-btn-white'}`}
       >
-        Compress
+        Shrink Size
       </a>
       <a
         href={withBase('remove-background/')}
@@ -64,7 +68,7 @@ const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & M
         href={withBase('color-camera-raw/')}
         class={`comic-btn text-xs ${activeSlug === 'color-camera-raw' ? 'comic-btn-pink' : 'comic-btn-white'}`}
       >
-        Color &amp; LUTs
+        Filters
       </a>
 
       <!-- All Tools dropdown via native <details> so it works with zero JS overhead -->
@@ -103,7 +107,7 @@ const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & M
     <!-- Right Privacy Pill + Mobile Menu -->
     <div class="flex items-center gap-2">
       <span class="comic-pill hidden bg-[#DCFCE7] text-[#14532D] sm:inline-flex">
-        Zero Uploads • Local Only
+        100% Private • No Uploads
       </span>
 
       <details class="relative lg:hidden">
@@ -115,13 +119,13 @@ const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & M
             href={withBase('/')}
             class="mb-2 block rounded-xl border-2 border-[#3B1F16] bg-[#FFF0F6] px-3 py-2 font-display text-sm font-bold text-[#3B1F16]"
           >
-            Home Hub
+            Home
           </a>
           <a
             href={withBase('studio/')}
             class="mb-3 block rounded-xl border-2 border-[#3B1F16] bg-[#FF5470] px-3 py-2 font-display text-sm font-bold text-white"
           >
-            PigTure Studio (Layers)
+            PigTure Studio (Edit in Layers)
           </a>
           <div class="flex flex-col gap-1">
             {TOOLS.filter((t) => t.slug !== 'studio').map((t) => (

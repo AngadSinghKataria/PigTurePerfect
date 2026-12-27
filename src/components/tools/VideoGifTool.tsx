@@ -32,7 +32,7 @@ export const VideoGifTool: React.FC = () => {
   const [secPerSlide, setSecPerSlide] = useState(2);
   const [transition, setTransition] = useState<'fade' | 'slide' | 'none'>('fade');
   const [kenBurns, setKenBurns] = useState(true);
-  const [caption, setCaption] = useState('Made 100% locally in PigTure Perfect!');
+  const [caption, setCaption] = useState('Made privately in PigTure Perfect!');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
   const [videoStatus, setVideoStatus] = useState('');
@@ -105,11 +105,11 @@ export const VideoGifTool: React.FC = () => {
   const recordWebmVideo = async () => {
     if (frames.length === 0) return;
     if (typeof MediaRecorder === 'undefined') {
-      setVideoStatus('MediaRecorder API is not supported in this browser.');
+      setVideoStatus('Your browser doesn’t support video recording yet — try Chrome, Edge, or Firefox!');
       return;
     }
     setBusy(true);
-    setVideoStatus('Rendering animation frames & recording WebM locally...');
+    setVideoStatus('Building your slideshow video right on your device...');
 
     const dims = videoAspect === '16:9' ? [854, 480] : videoAspect === '9:16' ? [480, 854] : [600, 600];
     const canvas = document.createElement('canvas');
@@ -229,9 +229,9 @@ export const VideoGifTool: React.FC = () => {
         {(
           [
             ['gif', 'Animated GIF', Sparkles],
-            ['video', 'WebM Video + Ken Burns', Film],
-            ['sprite', 'Sprite Sheet + Atlas', Grid],
-            ['splitter', 'Split Sheet / Frames', Scissors],
+            ['video', 'Photo Video (WebM)', Film],
+            ['sprite', 'Game Sprite Sheet', Grid],
+            ['splitter', 'Split Sprite Sheet', Scissors],
           ] as const
         ).map(([id, lbl, Icon]) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`comic-btn text-xs ${tab === id ? 'comic-btn-primary' : 'comic-btn-white'}`}>
@@ -244,10 +244,10 @@ export const VideoGifTool: React.FC = () => {
       {tab !== 'splitter' && (
         <div className="comic-card space-y-3 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-display text-sm font-extrabold">Sequence Frames ({frames.length})</p>
+            <p className="font-display text-sm font-extrabold">Your Photos ({frames.length})</p>
             <div className="flex flex-wrap gap-2">
               <label className="comic-btn comic-btn-sky cursor-pointer px-3 py-1.5 text-xs">
-                <Plus className="h-3.5 w-3.5" /> Add Frame Images
+                <Plus className="h-3.5 w-3.5" /> Add Photos
                 <input
                   type="file"
                   accept="image/*"
@@ -260,7 +260,7 @@ export const VideoGifTool: React.FC = () => {
                 />
               </label>
               <button type="button" onClick={loadSampleFrames} className="comic-btn comic-btn-yellow px-3 py-1.5 text-xs">
-                <Sparkles className="h-3.5 w-3.5" /> Load 4-Frame Sample Sequence
+                <Sparkles className="h-3.5 w-3.5" /> Try 4-Pic Sample
               </button>
               {frames.length > 0 && (
                 <button type="button" onClick={() => setFrames([])} className="comic-btn comic-btn-white px-2.5 py-1.5 text-xs">
@@ -289,7 +289,7 @@ export const VideoGifTool: React.FC = () => {
             </div>
           ) : (
             <p className="py-4 text-center text-xs font-bold text-[#6B4436]">
-              Add 2+ images above or click “Load 4-Frame Sample Sequence” to create GIFs, WebM videos, or Sprite Sheets!
+              Add 2+ photos above or click “Try 4-Pic Sample” to make a GIF, slideshow video, or game sprite sheet!
             </p>
           )}
         </div>
@@ -299,21 +299,21 @@ export const VideoGifTool: React.FC = () => {
       {tab === 'gif' && (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
-            <h2 className="font-display text-lg font-extrabold">Animated GIF Settings (gifenc)</h2>
+            <h2 className="font-display text-lg font-extrabold">Animated GIF Maker</h2>
             <div>
-              <label className="text-xs font-extrabold">Frame Rate: {fps} FPS ({Math.round(1000 / fps)}ms/frame)</label>
+              <label className="text-xs font-extrabold">Speed: {fps} pics per second ({fps} FPS)</label>
               <input type="range" min={1} max={15} value={fps} onChange={(e) => setFps(Number(e.target.value))} className="pig-slider mt-1" />
             </div>
             <div>
-              <label className="text-xs font-extrabold">Output Width: {gifWidth}px</label>
+              <label className="text-xs font-extrabold">GIF Width: {gifWidth}px</label>
               <input type="range" min={180} max={800} step={20} value={gifWidth} onChange={(e) => setGifWidth(Number(e.target.value))} className="pig-slider mt-1" />
             </div>
             <button type="button" onClick={buildGif} disabled={busy || frames.length === 0} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-              {busy ? 'Encoding GIF Palette...' : 'Generate Animated GIF'}
+              {busy ? 'Making Your GIF...' : 'Make Animated GIF'}
             </button>
             {gifBlob && (
               <button type="button" onClick={() => downloadBlob(gifBlob, 'pigture-animation.gif')} className="comic-btn comic-btn-green w-full py-2 text-sm">
-                <Download className="h-4 w-4" /> Download GIF ({(gifBlob.size / 1024).toFixed(1)} KB)
+                <Download className="h-4 w-4" /> Save GIF ({(gifBlob.size / 1024).toFixed(1)} KB)
               </button>
             )}
           </div>
@@ -321,7 +321,7 @@ export const VideoGifTool: React.FC = () => {
             {gifUrl ? (
               <img src={gifUrl} alt="Generated animated GIF" className="max-h-[420px] rounded-2xl border-[3px] border-[#3B1F16]" />
             ) : (
-              <p className="font-display text-sm font-bold text-[#6B4436]">Click Generate Animated GIF to preview your looping animation!</p>
+              <p className="font-display text-sm font-bold text-[#6B4436]">Click Make Animated GIF to preview your looping GIF!</p>
             )}
           </div>
         </div>
@@ -331,7 +331,7 @@ export const VideoGifTool: React.FC = () => {
       {tab === 'video' && (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
-            <h2 className="font-display text-lg font-extrabold">WebM Slideshow &amp; Ken Burns Video</h2>
+            <h2 className="font-display text-lg font-extrabold">Photo Slideshow Video</h2>
             <div className="grid grid-cols-3 gap-2">
               {(['16:9', '9:16', '1:1'] as const).map((a) => (
                 <button key={a} type="button" onClick={() => setVideoAspect(a)} className={`comic-btn py-1.5 text-xs ${videoAspect === a ? 'comic-btn-yellow' : 'comic-btn-white'}`}>
@@ -340,7 +340,7 @@ export const VideoGifTool: React.FC = () => {
               ))}
             </div>
             <div>
-              <label className="text-xs font-extrabold">Seconds per Slide: {secPerSlide}s</label>
+              <label className="text-xs font-extrabold">Seconds per Photo: {secPerSlide}s</label>
               <input type="range" min={1} max={5} step={0.5} value={secPerSlide} onChange={(e) => setSecPerSlide(Number(e.target.value))} className="pig-slider mt-1" />
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -352,16 +352,16 @@ export const VideoGifTool: React.FC = () => {
             </div>
             <label className="flex items-center gap-2 text-xs font-bold">
               <input type="checkbox" checked={kenBurns} onChange={(e) => setKenBurns(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" />
-              Ken Burns Smooth Pan &amp; Zoom Motion
+              Smooth Zoom &amp; Pan Motion (Ken Burns)
             </label>
-            <input type="text" value={caption} onChange={(e) => setCaption(e.target.value)} className="comic-input w-full text-xs" placeholder="Optional bottom caption..." />
+            <input type="text" value={caption} onChange={(e) => setCaption(e.target.value)} className="comic-input w-full text-xs" placeholder="Optional caption at the bottom..." />
             <button type="button" onClick={recordWebmVideo} disabled={busy || frames.length === 0} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-              <Film className="h-4 w-4" /> {busy ? 'Recording WebM...' : 'Render & Record WebM Video'}
+              <Film className="h-4 w-4" /> {busy ? 'Making Video...' : 'Make Slideshow Video (.WebM)'}
             </button>
             {videoStatus && <p className="text-xs font-bold text-[#5C3629]">{videoStatus}</p>}
             {videoBlob && (
               <button type="button" onClick={() => downloadBlob(videoBlob, 'pigture-video.webm')} className="comic-btn comic-btn-green w-full py-2 text-sm">
-                <Download className="h-4 w-4" /> Download .WebM Video
+                <Download className="h-4 w-4" /> Save .WebM Video
               </button>
             )}
           </div>
@@ -369,7 +369,7 @@ export const VideoGifTool: React.FC = () => {
             {videoUrl ? (
               <video src={videoUrl} controls loop autoPlay muted className="max-h-[420px] rounded-2xl border-[3px] border-[#3B1F16]" />
             ) : (
-              <p className="font-display text-sm font-bold text-[#6B4436]">Rendered WebM video will appear here for instant playback &amp; download!</p>
+              <p className="font-display text-sm font-bold text-[#6B4436]">Your video will pop up right here to watch &amp; save!</p>
             )}
           </div>
         </div>
@@ -379,11 +379,11 @@ export const VideoGifTool: React.FC = () => {
       {tab === 'sprite' && (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
-            <h2 className="font-display text-lg font-extrabold">Sprite Sheet &amp; JSON Atlas</h2>
-            <div><label className="text-xs font-extrabold">Grid Columns: {spriteCols}</label><input type="range" min={1} max={8} value={spriteCols} onChange={(e) => setSpriteCols(Number(e.target.value))} className="pig-slider" /></div>
-            <div><label className="text-xs font-extrabold">Tile Size: {spriteFrameSize}×{spriteFrameSize}px</label><input type="range" min={64} max={512} step={32} value={spriteFrameSize} onChange={(e) => setSpriteFrameSize(Number(e.target.value))} className="pig-slider" /></div>
+            <h2 className="font-display text-lg font-extrabold">Game Sprite Sheet Maker</h2>
+            <div><label className="text-xs font-extrabold">Columns Across: {spriteCols}</label><input type="range" min={1} max={8} value={spriteCols} onChange={(e) => setSpriteCols(Number(e.target.value))} className="pig-slider" /></div>
+            <div><label className="text-xs font-extrabold">Each Tile Size: {spriteFrameSize}×{spriteFrameSize}px</label><input type="range" min={64} max={512} step={32} value={spriteFrameSize} onChange={(e) => setSpriteFrameSize(Number(e.target.value))} className="pig-slider" /></div>
             <button type="button" onClick={generateSprite} disabled={frames.length === 0} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-              Build Sprite Sheet &amp; Atlas
+              Build Sprite Sheet &amp; JSON Map
             </button>
             {spriteCanvas && spriteAtlasJson && (
               <div className="flex gap-2">
