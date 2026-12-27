@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
 import { panelRegistry } from '@/lib/studio/registries';
+import { BrushInspector } from './brush/BrushInspector';
+import { SeamlessWrapPanel } from './brush/SeamlessWrapPanel';
 import { LayerStackPanel } from './layers/LayerStackPanel';
 import { GuidesAndAlignInspector } from './vector/RulersAndGuidesOverlay';
 import { TextInspector } from './vector/TextInspector';
@@ -34,14 +36,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
       className="comic-card order-3 flex min-w-0 max-w-full flex-col gap-3 bg-white p-3 lg:col-span-4"
     >
       {/* Inspector Tab Switcher (Declaratively populated from panelRegistry) */}
-      <div className="flex min-w-0 flex-wrap gap-1 rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-1">
+      <div className="grid min-w-0 grid-cols-4 gap-1 rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-1">
         {panels.map((panel) => (
           <button
             key={panel.id}
             type="button"
             onClick={() => engine.setActiveInspectorTab(panel.id)}
             data-inspector-tab={panel.id}
-            className={`min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors ${
+            className={`min-w-0 truncate rounded-lg px-1.5 py-1 text-[11px] font-extrabold transition-colors ${
               activeTab === panel.id
                 ? 'bg-[#FFD23F] text-[#3B1F16] shadow-[1.5px_1.5px_0_#3B1F16]'
                 : 'text-[#5C3629] hover:bg-white'
@@ -54,6 +56,12 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB 1: FULL LAYER STACK, GROUPS, 27 BLEND MODES, MASKS & LIVE FX */}
       {activeTab === 'layers' && <LayerStackPanel engine={engine} snap={snap} />}
+
+      {/* TAB 1b (Phase 5): PRO BRUSH, SYMMETRY, RETOUCH & GRADIENTS */}
+      {activeTab === 'brush' && <BrushInspector engine={engine} snap={snap} />}
+
+      {/* TAB 1c (Phase 5): LIVE 3×3 SEAMLESS TILE WRAP PAINTING */}
+      {activeTab === 'wrap' && <SeamlessWrapPanel engine={engine} snap={snap} />}
 
       {/* TAB: SHAPES, BEZIER PEN & PATH BOOLEANS (Phase 6) */}
       {activeTab === 'vector' && <VectorShapeInspector engine={engine} snap={snap} />}
