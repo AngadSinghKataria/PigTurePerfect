@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Redo2,
+  Ruler,
   Save,
   Search,
   SlidersHorizontal,
@@ -149,6 +150,17 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({ engine, snap }) => {
         >
           <SplitSquareHorizontal className="h-3.5 w-3.5 shrink-0" />
           <span>{snap.splitBeforeAfter.enabled ? 'Split ON' : 'Before/After'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => engine.toggleRulers()}
+          data-studio-rulers-toggle
+          className={`comic-btn px-2 py-1.5 text-xs ${snap.showRulers ? 'comic-btn-yellow' : 'comic-btn-white'}`}
+          title="Toggle top & left Rulers and drag out Guides (Cmd/Ctrl+R)"
+        >
+          <Ruler className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden sm:inline">Rulers</span>
         </button>
 
         <button

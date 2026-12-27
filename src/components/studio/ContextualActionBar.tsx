@@ -5,6 +5,7 @@ import {
   Magnet,
   Move,
   Paintbrush,
+  PenTool,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -200,6 +201,53 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine
           <button
             type="button"
             onClick={() => engine.cancelMagneticLasso()}
+            className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
+          >
+            <X className="h-3 w-3" /> Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 1d. Active Bezier Pen draft path controls (Phase 6)
+  if (snap.penDraftPath && snap.penDraftPath.anchors.length > 0) {
+    return (
+      <div
+        data-studio-contextual-bar
+        className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] px-3 py-2 text-xs shadow-[2px_2px_0_#3B1F16]"
+      >
+        <span className="flex items-center gap-1.5 font-display font-extrabold text-[#3B1F16]">
+          <PenTool className="h-3.5 w-3.5 text-[#FF5470]" /> Bezier Pen ({snap.penDraftPath.anchors.length} pts)
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => engine.commitPenDraftAsVectorLayer('both')}
+            disabled={snap.penDraftPath.anchors.length < 2}
+            className="comic-btn comic-btn-green px-2.5 py-1 text-[11px] disabled:opacity-50"
+          >
+            <Check className="h-3 w-3" /> Finish Path
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.commitPenDraftAsVectorLayer('stroke')}
+            disabled={snap.penDraftPath.anchors.length < 2}
+            className="comic-btn comic-btn-white px-2 py-1 text-[11px] disabled:opacity-50"
+          >
+            Stroke Path
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.penDraftToSelection()}
+            disabled={snap.penDraftPath.anchors.length < 3}
+            className="comic-btn comic-btn-yellow px-2 py-1 text-[11px] disabled:opacity-50"
+          >
+            Path → Cutout
+          </button>
+          <button
+            type="button"
+            onClick={() => engine.clearPenDraftPath()}
             className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
           >
             <X className="h-3 w-3" /> Cancel

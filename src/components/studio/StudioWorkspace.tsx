@@ -64,6 +64,10 @@ export const StudioWorkspace: React.FC = () => {
           engine.cancelFreeTransform();
         } else if (s.selectionTransform?.active) {
           engine.cancelSelectionTransform();
+        } else if (s.inlineTextEditLayerId) {
+          engine.stopInlineTextEdit();
+        } else if (s.penDraftPath) {
+          engine.clearPenDraftPath();
         } else if (s.magneticAnchors.length > 0) {
           engine.cancelMagneticLasso();
         } else if (s.cropDraft) {
@@ -95,8 +99,18 @@ export const StudioWorkspace: React.FC = () => {
       },
       setSpacePanning: (active) => engine.setSpacePanning(active),
       undoSelectionAnchor: () => engine.undoLastSelectionAnchor(),
-      confirmSelectionPath: () => engine.confirmActiveSelectionPath(),
+      confirmSelectionPath: () => {
+        if (engine.getSnapshot().freeTransformActive) {
+          engine.commitFreeTransform();
+        } else if (engine.getSnapshot().penDraftPath) {
+          engine.commitPenDraftAsVectorLayer('both');
+        } else {
+          engine.confirmActiveSelectionPath();
+        }
+      },
       toggleFreeTransform: () => engine.toggleFreeTransform(),
+      toggleRulers: () => engine.toggleRulers(),
+      deleteSelectedAnchor: () => engine.deleteSelectedAnchorFromActivePath(),
     });
   }, [engine]);
 

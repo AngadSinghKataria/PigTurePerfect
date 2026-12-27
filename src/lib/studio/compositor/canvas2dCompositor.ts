@@ -29,6 +29,9 @@ import { applyAdjustmentToRgbaCpu } from './adjustmentShaders';
 import { applySmartFilterStackCpu, hasActiveSmartFilters } from './filterShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
 import { applyLayerStylesCpu, featherAlphaBuffer, hasActiveLayerStyles } from './layerStyleShaders';
+import { traceBezierPathToCanvas2D } from '../vector/bezierPath';
+import { drawVectorLayerToCanvas2D } from '../vector/shapeGenerators';
+import { drawTextLayerToCanvas2D } from '../vector/textRenderer';
 import { drawSeamlessTilePreview } from '../brush/brushEngine';
 
 function clamp255(v: number): number {
@@ -584,15 +587,26 @@ export function drawLayerBodyToCanvas2D(
   assetStore: AssetStore,
   mipLevel: MipLevel,
   scale = 1,
-  applyRasterMask = true
+  applyRasterMask = true,
+  doc?: StudioDocument
 ): void {
   const sw = Math.max(1, Math.round(docW * scale));
   const sh = Math.max(1, Math.round(docH * scale));
   ctx.save();
   ctx.scale(scale, scale);
 
-  if (layer.mask?.enabled && layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
-    applyVectorMaskClip(ctx, layer.mask.vectorPreset, docW, docH);
+  if (layer.mask?.enabled) {
+    if (layer.mask.vectorPath && layer.mask.vectorPath.anchors.length >= 2) {
+      ctx.save();
+      const ox = layer.mask.offsetX ?? 0;
+      const oy = layer.mask.offsetY ?? 0;
+      if (ox !== 0 || oy !== 0) ctx.translate(ox, oy);
+      traceBezierPathToCanvas2D(ctx, layer.mask.vectorPath);
+      ctx.restore();
+      ctx.clip('evenodd');
+    } else if (layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
+      applyVectorMaskClip(ctx, layer.mask.vectorPreset, docW, docH);
+    }
   }
 
   const tr = layer.transform;
@@ -737,59 +751,27 @@ export function drawLayerBodyToCanvas2D(
       }
     }
   } else if (layer.kind === 'vector' && layer.vector) {
-    const v = layer.vector;
-    const drawVectorShape = (targetCtx: CanvasRenderingContext2D) => {
-      const vw = v.width;
-      const vh = v.height;
-      targetCtx.fillStyle = v.fillColor;
-      targetCtx.strokeStyle = v.strokeColor;
-      targetCtx.lineWidth = v.strokeWidth;
-      targetCtx.beginPath();
-      if (v.shapeType === 'circle') {
-        targetCtx.ellipse(0, 0, vw / 2, vh / 2, 0, 0, Math.PI * 2);
-        targetCtx.fill();
-        if (v.strokeWidth > 0) targetCtx.stroke();
-      } else if (v.shapeType === 'star') {
-        for (let i = 0; i < 10; i++) {
-          const r = i % 2 === 0 ? vw / 2 : vw / 4.2;
-          const a = (i * Math.PI) / 5 - Math.PI / 2;
-          if (i === 0) targetCtx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          else targetCtx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-        }
-        targetCtx.closePath();
-        targetCtx.fill();
-        if (v.strokeWidth > 0) targetCtx.stroke();
-      } else if (v.shapeType === 'speech') {
-        targetCtx.roundRect(-vw / 2, -vh / 2, vw, vh * 0.78, 22);
-        targetCtx.moveTo(-vw * 0.18, vh * 0.28);
-        targetCtx.lineTo(-vw * 0.34, vh * 0.52);
-        targetCtx.lineTo(0, vh * 0.28);
-        targetCtx.fill();
-        if (v.strokeWidth > 0) targetCtx.stroke();
-      } else if (v.shapeType === 'pig') {
-        targetCtx.ellipse(0, 0, vw * 0.45, vh * 0.38, 0, 0, Math.PI * 2);
-        targetCtx.fill();
-        if (v.strokeWidth > 0) targetCtx.stroke();
-        targetCtx.fillStyle = v.strokeColor || '#3B1F16';
-        targetCtx.beginPath();
-        targetCtx.ellipse(-vw * 0.15, 0, vw * 0.08, vh * 0.13, 0, 0, Math.PI * 2);
-        targetCtx.ellipse(vw * 0.15, 0, vw * 0.08, vh * 0.13, 0, 0, Math.PI * 2);
-        targetCtx.fill();
-      } else {
-        targetCtx.roundRect(-vw / 2, -vh / 2, vw, vh, v.cornerRadius ?? 16);
-        targetCtx.fill();
-        if (v.strokeWidth > 0) targetCtx.stroke();
-      }
-    };
-
     if (tr.warpMode !== 'none' || hasActiveDistort(tr)) {
-      const pad = Math.max(8, (v.strokeWidth || 0) * 2);
+      const v = layer.vector;
+      const pad = Math.max(12, (v.strokeWidth || 0) * 2 + 8);
       const off = document.createElement('canvas');
-      off.width = Math.max(8, Math.round(v.width + pad));
-      off.height = Math.max(8, Math.round(v.height + pad));
+      off.width = Math.max(16, Math.round(v.width + pad));
+      off.height = Math.max(16, Math.round(v.height + pad));
       const octx = off.getContext('2d')!;
-      octx.translate(off.width / 2, off.height / 2);
-      drawVectorShape(octx);
+      drawVectorLayerToCanvas2D(octx, v, {
+        ...tr,
+        x: off.width / 2,
+        y: off.height / 2,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        skewX: 0,
+        skewY: 0,
+        flipH: false,
+        flipV: false,
+        warpMode: 'none',
+        distortOffsets: undefined,
+      });
       const geom =
         tr.warpMode !== 'none'
           ? buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 11)
@@ -802,42 +784,34 @@ export function drawLayerBodyToCanvas2D(
             );
       if (geom) drawWarpedMeshToCanvas2D(ctx, off, geom, docW, docH);
     } else {
-      const m = buildLayerAffineMatrix(tr);
-      ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty);
-      drawVectorShape(ctx);
+      drawVectorLayerToCanvas2D(ctx, layer.vector, tr);
     }
   } else if (layer.kind === 'text' && layer.text) {
-    const t = layer.text;
-    const drawTextLines = (targetCtx: CanvasRenderingContext2D) => {
-      const weight = t.fontWeight ?? 800;
-      const style = t.fontStyle ?? 'normal';
-      targetCtx.font = `${style} ${weight} ${t.fontSize}px "${t.fontFamily}", sans-serif`;
-      targetCtx.textAlign = t.align ?? 'center';
-      targetCtx.textBaseline = 'middle';
-      targetCtx.lineJoin = 'round';
-      const lines = (t.text || 'Oink!').split('\n');
-      const lineH = t.fontSize * (t.lineHeight ?? 1.18);
-      const startY = -((lines.length - 1) * lineH) / 2;
-      lines.forEach((line, idx) => {
-        const ly = startY + idx * lineH;
-        if (t.strokeWidth > 0) {
-          targetCtx.lineWidth = t.strokeWidth;
-          targetCtx.strokeStyle = t.strokeColor;
-          targetCtx.strokeText(line, 0, ly);
-        }
-        targetCtx.fillStyle = t.fillColor;
-        targetCtx.fillText(line, 0, ly);
-      });
-    };
-
     if (tr.warpMode !== 'none' || hasActiveDistort(tr)) {
       const sz = getLayerBaseSize(layer, { width: docW, height: docH } as StudioDocument);
       const off = document.createElement('canvas');
-      off.width = Math.max(16, Math.round(sz.width + 16));
-      off.height = Math.max(16, Math.round(sz.height + 16));
+      off.width = Math.max(16, Math.round(sz.width + 24));
+      off.height = Math.max(16, Math.round(sz.height + 24));
       const octx = off.getContext('2d')!;
-      octx.translate(off.width / 2, off.height / 2);
-      drawTextLines(octx);
+      drawTextLayerToCanvas2D(
+        octx,
+        layer.text,
+        {
+          ...tr,
+          x: off.width / 2,
+          y: off.height / 2,
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          skewX: 0,
+          skewY: 0,
+          flipH: false,
+          flipV: false,
+          warpMode: 'none',
+          distortOffsets: undefined,
+        },
+        doc
+      );
       const geom =
         tr.warpMode !== 'none'
           ? buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 11)
@@ -850,9 +824,7 @@ export function drawLayerBodyToCanvas2D(
             );
       if (geom) drawWarpedMeshToCanvas2D(ctx, off, geom, docW, docH);
     } else {
-      const m = buildLayerAffineMatrix(tr);
-      ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty);
-      drawTextLines(ctx);
+      drawTextLayerToCanvas2D(ctx, layer.text, tr, doc);
     }
   }
 
@@ -899,7 +871,7 @@ export function renderLayerThumbnailDataUrl(
     tmp.width = drawW;
     tmp.height = drawH;
     const tctx = tmp.getContext('2d')!;
-    drawLayerBodyToCanvas2D(tctx, layer, doc.width, doc.height, tileStore, assetStore, 0.25, scale, false);
+    drawLayerBodyToCanvas2D(tctx, layer, doc.width, doc.height, tileStore, assetStore, 0.25, scale, false, doc);
     ctx.drawImage(tmp, Math.floor((tw - drawW) / 2), Math.floor((th - drawH) / 2));
     return c.toDataURL('image/png');
   } catch {
@@ -955,6 +927,17 @@ export function renderMaskThumbnailDataUrl(
         ctx.clearRect(0, 0, tw, th);
         ctx.drawImage(tmp, Math.floor((tw - dw) / 2), Math.floor((th - dh) / 2));
       }
+    } else if (layer.mask.vectorPath && layer.mask.vectorPath.anchors.length >= 2) {
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(0, 0, tw, th);
+      ctx.save();
+      const s = Math.min(tw / Math.max(1, doc.width), th / Math.max(1, doc.height));
+      ctx.translate((tw - doc.width * s) / 2, (th - doc.height * s) / 2);
+      ctx.scale(s, s);
+      traceBezierPathToCanvas2D(ctx, layer.mask.vectorPath);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill('evenodd');
+      ctx.restore();
     } else if (layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
       ctx.fillStyle = '#111111';
       ctx.fillRect(0, 0, tw, th);
@@ -1218,7 +1201,8 @@ export class Canvas2DCompositor implements StudioCompositor {
         assetStore,
         mipLevel,
         scale,
-        !layerHasFilters
+        !layerHasFilters,
+        doc
       );
 
       // Check if we need pixel readback for Smart Filters, clipping base, or fx
@@ -1471,7 +1455,7 @@ export class Canvas2DCompositor implements StudioCompositor {
     if (!layer) return out;
     const ctx = out.getContext('2d')!;
     const layerHasFilters = hasActiveSmartFilters(layer.smartFilters);
-    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, !layerHasFilters);
+    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, !layerHasFilters, doc);
     if (layerHasFilters || hasActiveLayerStyles(layer.styles)) {
       const img = ctx.getImageData(0, 0, doc.width, doc.height);
       let working: Uint8ClampedArray = layerHasFilters

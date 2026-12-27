@@ -11,11 +11,13 @@ import {
   Lasso,
   Magnet,
   Maximize2,
+  MousePointer2,
   Move,
   PaintBucket,
   Paintbrush,
   PenTool,
   Pipette,
+  Shapes,
   Sparkles,
   Square,
   Stamp,
@@ -85,6 +87,10 @@ function renderToolIcon(icon: ToolDefinition['icon']): React.ReactNode {
       return <ZoomIn className="h-4 w-4 shrink-0" />;
     case 'text':
       return <Type className="h-4 w-4 shrink-0" />;
+    case 'direct-select':
+      return <MousePointer2 className="h-4 w-4 shrink-0" />;
+    case 'shape':
+      return <Shapes className="h-4 w-4 shrink-0" />;
     default:
       return <Sparkles className="h-4 w-4 shrink-0" />;
   }
