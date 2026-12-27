@@ -1,5 +1,11 @@
 import type { RawBitmap } from './resample';
-import { colorDistance, smartBorderFallbackMask } from './backgroundRemoval';
+import {
+  colorDistance,
+  runLocalAiBackgroundRemoval,
+  smartBorderFallbackMask,
+  type AiModelQuality,
+  type RunAiOptions,
+} from './backgroundRemoval';
 
 export type SelectionCombineMode = 'replace' | 'add' | 'subtract';
 
@@ -208,6 +214,22 @@ export function buildMagicWandSelection(
 export function buildSubjectSelection(src: RawBitmap, tolerance = 35): SelectionMask {
   const mask = smartBorderFallbackMask(src, tolerance);
   return { width: src.width, height: src.height, data: mask };
+}
+
+/**
+ * High-accuracy client-side neural AI Subject Selection (RMBG-1.4 FP16 + Full-Resolution
+ * Color Guided Filter) shared with the dedicated Remove Background studio tool.
+ */
+export async function buildAiSubjectSelection(
+  sourceCanvas: HTMLCanvasElement,
+  srcBitmap: RawBitmap,
+  options: RunAiOptions & { quality?: AiModelQuality } = {}
+): Promise<{ selection: SelectionMask; note: string }> {
+  const result = await runLocalAiBackgroundRemoval(sourceCanvas, srcBitmap, options);
+  return {
+    selection: { width: srcBitmap.width, height: srcBitmap.height, data: result.mask },
+    note: result.note,
+  };
 }
 
 export function hasActiveSelection(sel: SelectionMask | null): boolean {

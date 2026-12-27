@@ -48,7 +48,7 @@ import {
   buildMagicWandSelection,
   buildPolygonSelection,
   buildRectSelection,
-  buildSubjectSelection,
+  buildAiSubjectSelection,
   combineSelections,
   createFullSelection,
   drawMarchingAnts,
@@ -211,6 +211,7 @@ export const StudioEditor: React.FC = () => {
   const [showGrid, setShowGrid] = useState(false);
   const [showBefore, setShowBefore] = useState(false);
   const [status, setStatus] = useState('PigTure Studio ready! Add layers, paint masks, or select tools on the left.');
+  const [subjectBusy, setSubjectBusy] = useState(false);
 
   const historyRef = useRef<StudioLayer[][]>([]);
   const historyIdxRef = useRef(-1);
@@ -853,11 +854,27 @@ export const StudioEditor: React.FC = () => {
     setPolyPoints([]);
   };
 
-  const runSubjectSelect = () => {
-    if (!compositeCanvasRef.current) return;
-    const bmp = canvasToBitmap(compositeCanvasRef.current);
-    applyNewSelection(buildSubjectSelection(bmp, wandTolerance));
-    setStatus('Subject-Aware smart selection applied!');
+  const runSubjectSelect = async () => {
+    if (!compositeCanvasRef.current || subjectBusy) return;
+    setSubjectBusy(true);
+    setStatus('Running local Studio AI subject selection...');
+    try {
+      const bmp = canvasToBitmap(compositeCanvasRef.current);
+      const res = await buildAiSubjectSelection(compositeCanvasRef.current, bmp, {
+        quality: 'studio',
+        onProgress: (pct, msg) => setStatus(`Select Subject (${pct}%): ${msg}`),
+      });
+      applyNewSelection(res.selection);
+      setStatus(`AI Select Subject complete! ${res.note}`);
+    } catch (err) {
+      setStatus(
+        err instanceof Error
+          ? `AI Select Subject failed: ${err.message}`
+          : 'AI Select Subject could not load the local model. Try Magic Wand or retry when online.'
+      );
+    } finally {
+      setSubjectBusy(false);
+    }
   };
 
   // Add Layer helpers
@@ -1188,8 +1205,8 @@ export const StudioEditor: React.FC = () => {
             ))}
           </div>
 
-          <button type="button" onClick={runSubjectSelect} className="comic-btn comic-btn-sky w-full py-1.5 text-[11px]">
-            <Sparkles className="h-3.5 w-3.5" /> Select Subject
+          <button type="button" onClick={runSubjectSelect} disabled={subjectBusy} className="comic-btn comic-btn-sky w-full py-1.5 text-[11px] disabled:opacity-60">
+            <Sparkles className="h-3.5 w-3.5" /> {subjectBusy ? 'Selecting AI...' : 'Select Subject'}
           </button>
 
           {/* Selection Options */}
