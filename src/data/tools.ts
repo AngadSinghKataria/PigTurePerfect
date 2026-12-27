@@ -17,7 +17,9 @@ export type PigVariant =
   | 'slice-export'
   | 'video-gif'
   | 'svg-optimizer'
-  | 'srcset-blurhash';
+  | 'srcset-blurhash'
+  | 'id-exam-photo'
+  | 'marketplace-checker';
 
 export type ToolCategory =
   | 'Flagship'
@@ -1041,6 +1043,155 @@ export const TOOLS: ToolMeta[] = [
     ],
     relatedSlugs: ['resize', 'compress', 'svg-optimizer', 'slice-export'],
     samplePreset: 'sunset-raw',
+  },
+  {
+    slug: 'id-exam-photo',
+    name: 'Passport, Visa & Exam Form Photo Maker',
+    shortName: 'Passport & Exam Photo',
+    category: 'Resize, Crop & Convert',
+    badge: 'Exact KB + DPI + Sheets',
+    accentColor: '#38BDF8',
+    pigVariant: 'id-exam-photo',
+    title: 'Free Passport, Visa & Exam Form Photo Maker (UPSC, SSC, NEET, JEE, US 2×2, UK/EU) — 100% Private',
+    description:
+      'Make portal-ready passport, visa, and exam form photos & signatures (UPSC, SSC, NEET UG, JEE Main, GATE, IBPS, PAN, US 2×2 in, UK/EU/Schengen, Canada, Japan, China) with exact 200/300 DPI headers, strict min–max KB sizing, Name + Date strip, and printable 4×6 or A4 sheets — 100% private in your browser.',
+    tagline:
+      'Size passport, visa, and exam form photos & signatures to exact mm/in/px, real 200/300 DPI headers, and strict KB ranges — plus printable 4×6 & A4 sheets.',
+    comicTip:
+      'Oink! Drag your face right into the pink head oval & green eye band — I’ll stamp the exact 200/300 DPI header and hit your 20–50 KB limit automatically!',
+    quickAnswer:
+      'PigTure Perfect Passport & Exam Photo Maker formats government ID, visa, and competitive exam photos and signatures completely inside your browser with zero server uploads. Choose verified presets for India exams & IDs (UPSC, SSC Photo & Signature, NEET UG / JEE Main Photo, Postcard & Signature, GATE, IBPS/SBI, PAN Card, Passport Seva) and global passports (US 2×2 in / DS-160, UK/EU/Schengen/Australia 35×45 mm, Canada 50×70 mm, Japan, China) or custom mm/in/px dimensions. Frame with live biometric Head Crown, Eye-Line & Chin guides, clean up scanned signatures to crisp white paper, optionally add a Name & Date of Photo (DOP) strip, verify exact JFIF APP0 DPI headers & [minKB, maxKB] bounds, and export single JPG/PNG files or print-scaled 4×6 in / A4 multi-copy sheets (PNG & PDF).',
+    howToSteps: [
+      {
+        name: 'Drop your photo or signature (or try a sample)',
+        text: 'Pick a selfie, portrait, or handwritten signature from your device — or tap Try Sample Portrait / Try Sample Signature to test immediately.',
+      },
+      {
+        name: 'Pick your exam, passport, or custom size',
+        text: 'Choose India Exams (UPSC, SSC, NEET, JEE, GATE, IBPS), India IDs (PAN, Passport Seva), Global Passports (US 2×2, UK/EU, Canada, Japan, China), or type your own mm/in/px, DPI, and min–max KB limits.',
+      },
+      {
+        name: 'Line up inside the head & eye guides (or clean your signature)',
+        text: 'Drag, zoom, and fine-straighten your photo inside the biometric guide overlay, optionally toggle a Name + Date of Photo (DOP) strip, or switch on Signature Cleanup for pure-white paper & dark ink.',
+      },
+      {
+        name: 'Download your verified JPG or printable 4×6 / A4 sheet',
+        text: 'Check the live Portal-Ready KB & DPI badge, save your verified single JPG/PNG, or download a multi-copy 4×6 in or A4 printable PNG / PDF sheet with trim lines.',
+      },
+    ],
+    specs: [
+      {
+        label: 'Verified Exam & Passport Presets',
+        value:
+          'UPSC, SSC Photo & Signature, NEET UG / JEE Main (Photo, 4×6 Postcard & Signature), GATE, IBPS/SBI, PAN Card, Passport Seva, US 2×2 in (DS-160), UK/EU/Schengen/Australia, Canada 50×70 mm, Japan, China & Custom (mm/in/px)',
+      },
+      {
+        label: 'Exact KB & DPI Verification',
+        value:
+          'Range-aware [minKB, maxKB] binary search with clean JPEG COM floor padding + real JFIF APP0 Xdensity/Ydensity DPI byte-patcher (200/300 DPI read-back verified)',
+      },
+      {
+        label: 'Photo & Signature Helpers',
+        value:
+          'Interactive Pan/Zoom/Fine-Rotate with Biometric Head Crown, Eye-Line & Chin overlay, optional Name + Date of Photo (DOP) strip, and adaptive Signature White-Lift & Ink Contrast cleanup',
+      },
+      {
+        label: 'Printable Multi-Copy Sheets',
+        value: 'Auto-fit 4×6 in and A4 layouts with faint trim guides exported as 300 DPI PNG or exact-mm Print-Scaled PDF (jsPDF)',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Is it safe to make my passport or exam photo here? Are my IDs uploaded?',
+        answer:
+          '100% safe! Everything — cropping, DPI header patching, KB sizing, signature cleanup, and printable PDF generation — runs strictly inside your own browser tab with zero server uploads.',
+      },
+      {
+        question: 'How does this hit strict exam limits like SSC 20–50 KB or 10–20 KB signatures?',
+        answer:
+          'Our range-aware optimizer automatically binary-searches JPEG quality to stay below Max KB while keeping maximum sharpness. If a super-clean photo is still smaller than a portal’s strict Min KB floor (like 20 KB), it adds harmless standards-compliant JPEG comment padding so portals accept it immediately.',
+      },
+      {
+        question: 'Will my saved photo actually have 200 DPI or 300 DPI inside the file header?',
+        answer:
+          'Yes! Regular browser canvas exports always write 72 or 96 DPI. PigTure patches the real JFIF APP0 DPI bytes inside your JPEG file and reads them back live to confirm exact 200 or 300 DPI before you download.',
+      },
+    ],
+    relatedSlugs: ['compress', 'crop-rotate', 'resize', 'marketplace-checker'],
+    samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'marketplace-checker',
+    name: 'Product Photo Checker (Amazon, Etsy & Shopify Ready)',
+    shortName: 'Product Photo Checker',
+    category: 'Resize, Crop & Convert',
+    badge: 'Pure White + 85% Fix',
+    accentColor: '#57CC99',
+    pigVariant: 'marketplace-checker',
+    title: 'Free Amazon, Etsy & Shopify Product Photo Checker — Pure White #FFFFFF & 85% Fill Auto-Fixer',
+    description:
+      'Check if your product photos pass Amazon Main, Etsy, Shopify, eBay, Walmart, Google Merchant Center, and Poshmark rules! Spot off-white #FFFFFF background shadows with our Defect Heatmap, check 85% product fill & edge clipping, and 1-click Auto-Fix single shots or batch ZIPs — 100% private.',
+    tagline:
+      'Catch off-white backdrop shadows, tiny framing (<85% fill), and edge clipping for Amazon, Etsy, Shopify, eBay & Walmart — then fix every check in 1 click.',
+    comicTip:
+      'Oink! Flip on the Off-White Defect Heatmap to spot sneaky gray corners before Amazon’s bots do — then hit 1-Click Fix All to turn every check green!',
+    quickAnswer:
+      'PigTure Perfect Product Photo Checker audits e-commerce listing images deterministically right inside your browser with zero uploads for Amazon Main, Amazon Secondary, Etsy, Shopify, eBay, Walmart, Google Merchant Center, and Poshmark/Mercari. It checks resolution & zoom eligibility (1000–2048 px), aspect ratio, file size, transparency, pure-white #FFFFFF background coverage (via border-seeded BFS with an interactive Off-White Defect Heatmap), tight subject fill ratio (Amazon’s >=85% rule), and edge-clipping alerts — then repairs failing photos in 1 click by snapping near-white exteriors to pure #FFFFFF and centering the product at your target fill % using Lanczos-3 resampling (single download or batch ZIP).',
+    howToSteps: [
+      {
+        name: 'Drop one product photo or a whole catalog batch',
+        text: 'Pick your product shots from your device, or tap Try Sample Off-White Product Photo to see failing checks and the Defect Heatmap right away.',
+      },
+      {
+        name: 'Pick your target marketplace',
+        text: 'Select Amazon Main, Amazon Gallery, Etsy, Shopify, eBay, Walmart, Google Shopping, or Poshmark / Mercari to run that platform’s exact checklist.',
+      },
+      {
+        name: 'Inspect Fill Guides & the Off-White Defect Heatmap',
+        text: 'See exact pure-white %, worst backdrop hex color, subject fill %, and glowing coral highlights anywhere gray shadows or off-white edges could trigger a listing rejection.',
+      },
+      {
+        name: 'Click 1-Click Fix All & download ready files',
+        text: 'Snap near-white backgrounds to crisp #FFFFFF, auto-center and zoom your product to 85%+ fill on a compliant high-res canvas, compare Before/After, and download JPG/WebP or a batch ZIP.',
+      },
+    ],
+    specs: [
+      {
+        label: '8 Marketplace Rulesets',
+        value: 'Amazon Main, Amazon Secondary/Gallery, Etsy, Shopify, eBay, Walmart Marketplace, Google Merchant Center, Poshmark / Mercari',
+      },
+      {
+        label: 'Pure-White & Defect Heatmap',
+        value: 'Border-seeded BFS exterior scan checks R,G,B >= 250 (#FFFFFF), reports worst background hex, and renders a pixel-accurate Off-White Defect Heatmap',
+      },
+      {
+        label: 'Framing & Pixel Checks',
+        value: 'Tight non-background subject bounding box, longest-axis fill % (Amazon >=85% rule), 4-side edge clipping alert, zoom resolution, aspect ratio, alpha transparency & file size',
+      },
+      {
+        label: '1-Click Auto-Fixer & Batch ZIP',
+        value: 'Feathered near-white exterior snap to #FFFFFF, alpha flatten, auto-center & Lanczos-3 reframe to target fill %, JPG/WebP/PNG export + batch JSZip',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Why does Amazon reject product photos that look white to my eyes?',
+        answer:
+          'Slightly gray or warm-cream studio backdrops like #EAEAEA or #F2EFE9 look white to human eyes, but Amazon’s automated checker requires pure #FFFFFF (RGB 250–255). Our Off-White Defect Heatmap lights up every non-white corner in coral so you can snap it cleanly to #FFFFFF in 1 click.',
+      },
+      {
+        question: 'How does the 85% product fill rule work?',
+        answer:
+          'Amazon Main requires your product’s longest side (width or height) to fill at least 85% of the image frame without touching or getting clipped by the edges. PigTure measures the tight bounding box around your item and auto-centers it cleanly at 88% fill on a zoom-ready 1600×1600 px canvas.',
+      },
+      {
+        question: 'Can I fix a whole folder of product shots at once without uploading unreleased products?',
+        answer:
+          'Yes! Drop multiple product photos (or click Add More), pick your marketplace ruleset, and hit Fix & ZIP All. Everything processes 100% locally in your browser so unreleased catalog photos stay completely private.',
+      },
+    ],
+    relatedSlugs: ['remove-background', 'resize', 'compress', 'id-exam-photo'],
+    samplePreset: 'pig-cutout',
   },
 ];
 

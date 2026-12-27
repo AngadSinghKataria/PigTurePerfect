@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { IdExamPhotoTool } from '@/components/tools/IdExamPhotoTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('id-exam-photo');
+---
+
+<ToolPageLayout tool={tool}>
+  <IdExamPhotoTool client:load />
+</ToolPageLayout>

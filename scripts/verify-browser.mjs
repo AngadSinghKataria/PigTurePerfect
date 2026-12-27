@@ -73,6 +73,8 @@ const ROUTES = [
   '/video-gif-workflow/',
   '/svg-optimizer/',
   '/responsive-srcset-blurhash/',
+  '/id-exam-photo/',
+  '/marketplace-checker/',
 ];
 
 const browser = await chromium.launch({
@@ -275,6 +277,46 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-responsive-srcset.png'), fullPage: false });
   saveShotCopy('tool-responsive-srcset.png');
 
+  // Passport, Visa & Exam Form Photo Maker (/id-exam-photo/)
+  await page.goto(`${ORIGIN}${BASE}/id-exam-photo/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Sample Portrait/i }).click();
+  await page.waitForSelector('text=Portal-Ready! Exact KB & DPI Verified', { timeout: 6000 });
+  await page.getByLabel(/Add Name & Date of Photo/i).check();
+  await page.waitForTimeout(450);
+  await page.evaluate(() => {
+    const main = document.querySelector('main section[aria-label*="Interactive Editor"]');
+    if (main) {
+      const y = main.getBoundingClientRect().top + window.scrollY - 78;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+    }
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-id-exam-photo.png'), fullPage: false });
+  saveShotCopy('tool-id-exam-photo.png');
+  await page.getByRole('button', { name: /^Sample Sign$/i }).click();
+  await page.waitForSelector('text=Portal-Ready! Exact KB & DPI Verified', { timeout: 6000 });
+
+  // Marketplace Compliance Checker (/marketplace-checker/)
+  await page.goto(`${ORIGIN}${BASE}/marketplace-checker/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Sample Off-White Product Photo/i }).click();
+  await page.waitForSelector('text=Fixes Needed', { timeout: 5000 });
+  await page.getByRole('button', { name: /Off-White Defect Heatmap/i }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /1-Click Fix All for Amazon Main/i }).click();
+  await page.waitForSelector('text=100 / 100', { timeout: 8000 });
+  await page.getByRole('button', { name: /Before \/ After/i }).click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const main = document.querySelector('main section[aria-label*="Interactive Editor"]');
+    if (main) {
+      const y = main.getBoundingClientRect().top + window.scrollY - 78;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+    }
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-marketplace-checker.png'), fullPage: false });
+  saveShotCopy('tool-marketplace-checker.png');
+
   // 5. Mobile Viewport Check (390x844) across all routes + footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
@@ -424,6 +466,36 @@ try {
     });
     if (menuCheck.scrollOverflow || !menuCheck.menuFound || menuCheck.menuOutOfBounds) {
       errors.push(`Mobile (${vpLabel}) Tools Menu overflow on /slice-export/: ${JSON.stringify(menuCheck)}`);
+    }
+
+    // Verify new PR 2 tools (/id-exam-photo/ and /marketplace-checker/) have ZERO horizontal overflow on 390x844 and 360x800
+    if (vp.width === 390 || vp.width === 360) {
+      await vpPage.goto(`${ORIGIN}${BASE}/id-exam-photo/`, { waitUntil: 'networkidle' });
+      await vpPage.getByRole('button', { name: /Try Sample Portrait/i }).click();
+      await vpPage.waitForSelector('text=Portal-Ready! Exact KB & DPI Verified', { timeout: 6000 });
+      await vpPage.getByLabel(/Add Name & Date of Photo/i).check();
+      await vpPage.waitForTimeout(250);
+      const idOverflow = await vpPage.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      if (idOverflow) {
+        errors.push(`Mobile (${vpLabel}) interactive horizontal overflow on /id-exam-photo/`);
+      }
+
+      await vpPage.goto(`${ORIGIN}${BASE}/marketplace-checker/`, { waitUntil: 'networkidle' });
+      await vpPage.getByRole('button', { name: /Try Sample Off-White Product Photo/i }).click();
+      await vpPage.waitForSelector('text=Fixes Needed', { timeout: 5000 });
+      await vpPage.getByRole('button', { name: /Off-White Defect Heatmap/i }).click();
+      await vpPage.getByRole('button', { name: /1-Click Fix All for Amazon Main/i }).click();
+      await vpPage.waitForSelector('text=100 / 100', { timeout: 8000 });
+      await vpPage.getByRole('button', { name: /Before \/ After/i }).click();
+      await vpPage.waitForTimeout(250);
+      const mktOverflow = await vpPage.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      if (mktOverflow) {
+        errors.push(`Mobile (${vpLabel}) interactive horizontal overflow on /marketplace-checker/`);
+      }
     }
 
     await vpCtx.close();
