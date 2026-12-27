@@ -20,8 +20,10 @@ import {
 } from './protocol';
 import { executeWorkerTask } from './taskRunner';
 import { registerPhase5WorkerHandlers } from '../brush/retouchTools';
+import { registerPhase8WorkerHandlers, type ExtractedSwatch } from '../superpowers/colorIntel';
 
 registerPhase5WorkerHandlers();
+registerPhase8WorkerHandlers();
 
 export class WorkerCancelledError extends Error {
   public readonly cancelled = true;
@@ -499,6 +501,36 @@ export class StudioWorkerClient {
       score: Number(meta.score ?? 100),
       horizontalScore: Number(meta.horizontalScore ?? 100),
       verticalScore: Number(meta.verticalScore ?? 100),
+      durationMs: res.durationMs,
+      viaWorker: res.viaWorker,
+    };
+  }
+
+  // --- Phase 8: Dominant Color Palette Extraction in Web Worker ---
+
+  public async runExtractPalette(
+    src: RawBitmap,
+    count = 6,
+    channel = 'extract-palette'
+  ): Promise<{ swatches: ExtractedSwatch[]; durationMs: number; viaWorker: boolean }> {
+    const res = await this.runTask(
+      {
+        type: 'extract-palette',
+        width: src.width,
+        height: src.height,
+        srcBuffer: cloneToTransferableBuffer(src.data),
+        params: { count },
+      },
+      { channel }
+    );
+    if (res.result.kind !== 'generic') {
+      throw new Error('Unexpected worker response for extract-palette');
+    }
+    const swatches = Array.isArray(res.result.meta?.swatches)
+      ? (res.result.meta.swatches as ExtractedSwatch[])
+      : [];
+    return {
+      swatches,
       durationMs: res.durationMs,
       viaWorker: res.viaWorker,
     };

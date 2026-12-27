@@ -123,7 +123,12 @@ export const TOOLS: ToolMeta[] = [
         value:
           'Box, Oval, Freehand Lasso, Shape Cutout, Magnet Lasso (edge snapping), Quick Select Brush, Curve Pen, Magic Wand (AA + All Layers), Color Range, Refine Hair & Edges (Guided Filter + Halo Cleanup), Modify Cutout (Expand/Contract/Border/Smooth/Feather/Transform), Saved Channels & AI Magic Cutout',
       },
-      { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, and .pigture.json project files' },
+      {
+        label: 'Beyond-Photoshop Superpowers',
+        value:
+          '1-Click Dominant Color Palette Extractor (Copy Hex & CSS Variables), Live Non-Destructive Color Replacement, Viewport Colorblindness Simulator (Protanopia/Deuteranopia/Tritanopia/Achromatopsia), Live Text WCAG AA/AAA Contrast Checker with 1-Click Auto-Fix, Macro Recipe Recorder (.pigrecipe.json + Batch Photo ZIP Replay), and Multi-Ratio Social & Print Safe-Zones + 1-Click Multi-Crop Export Pack ZIP',
+      },
+      { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, Multi-Crop Social/Print ZIP Pack, .pigrecipe.json macros, and .pigture.json project files' },
     ],
     faqs: [
       {

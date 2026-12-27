@@ -20,6 +20,8 @@ import { resolveVectorShapePath } from '@/lib/studio/vector/shapeGenerators';
 import { FreeTransformOverlay } from './transform/FreeTransformOverlay';
 import { MeshWarpOverlay } from './transform/MeshWarpOverlay';
 import { RULER_THICKNESS, RulersAndGuidesOverlay } from './vector/RulersAndGuidesOverlay';
+import { drawSafeZoneOverlay, getDefaultFocalPoint, getMultiCropPreset } from '@/lib/studio/superpowers/multiCrop';
+import { CVD_PROFILES } from '@/lib/studio/superpowers/colorIntel';
 
 interface CanvasViewportProps {
   engine: StudioEngine;
@@ -1085,6 +1087,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.restore();
       }
 
+      // 8. Phase 8 Live Social & Print Safe-Zone Overlay (9:16, 4:5, 1:1, 16:9, Print Bleed)
+      if (s.doc.safeZoneOverlay && s.doc.safeZoneOverlay !== 'none') {
+        const focal = s.doc.multiCropFocals?.[s.doc.safeZoneOverlay] ?? getDefaultFocalPoint();
+        drawSafeZoneOverlay(ctx, cam, docW, docH, s.doc.safeZoneOverlay, focal);
+      }
+
       ctx.restore();
     };
 
@@ -1134,6 +1142,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     snap.penDraftPath,
     snap.selectedAnchorIndex,
     snap.activeLayerId,
+    snap.doc.safeZoneOverlay,
+    snap.doc.multiCropFocals,
   ]);
 
   const getLocalScreenPt = (e: PointerEvent | React.PointerEvent) => {
@@ -1857,6 +1867,74 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           cursorDocPt={rulerCursorPt}
           onStartGuideDrag={startRulerGuideDrag}
         />
+
+        {/* Phase 8 Live Superpowers Status Pills (CVD Preview / Safe-Zone Overlay / Macro REC) */}
+        {(snap.macroRecording ||
+          snap.doc.colorProofing !== 'none' ||
+          snap.doc.safeZoneOverlay !== 'none') && (
+          <div
+            data-superpowers-hud
+            className="pointer-events-auto absolute top-2 right-2 z-20 flex max-w-[calc(100%-36px)] flex-wrap items-center justify-end gap-1.5"
+          >
+            {snap.macroRecording && (
+              <button
+                type="button"
+                onClick={() => engine.stopMacroRecording(true)}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#3B1F16] bg-[#FF5470] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-[2px_2px_0_#3B1F16]"
+                title="Click to stop & save your recorded Macro Recipe"
+              >
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-white" />
+                REC Macro ({snap.recordingDraft?.steps.length ?? 0})
+              </button>
+            )}
+            {snap.doc.colorProofing !== 'none' && (
+              <div
+                data-cvd-active-pill
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] px-2 py-0.5 text-[10px] font-extrabold text-[#3B1F16] shadow-[2px_2px_0_#3B1F16]"
+              >
+                <span>
+                  CVD:{' '}
+                  {CVD_PROFILES.find((p) => p.id === snap.doc.colorProofing)?.shortLabel ??
+                    snap.doc.colorProofing}{' '}
+                  (Preview Only)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => engine.setColorProofing('none')}
+                  className="rounded border border-[#3B1F16] bg-white px-1 py-0.2 text-[9px] hover:bg-[#FFD23F]"
+                >
+                  Normal
+                </button>
+              </div>
+            )}
+            {snap.doc.safeZoneOverlay !== 'none' && (
+              <div
+                data-safezone-active-pill
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#3B1F16] bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-extrabold text-[#3B1F16] shadow-[2px_2px_0_#3B1F16]"
+              >
+                <span>
+                  Safe Zone:{' '}
+                  {getMultiCropPreset(snap.doc.safeZoneOverlay)?.shortName ??
+                    snap.doc.safeZoneOverlay}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => engine.setMultiCropModalOpen(true)}
+                  className="rounded border border-[#3B1F16] bg-[#FFD23F] px-1.5 py-0.2 text-[9px] hover:bg-[#FDE047]"
+                >
+                  Pack ZIP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engine.setSafeZoneOverlay('none')}
+                  className="rounded border border-[#3B1F16] bg-white px-1 py-0.2 text-[9px] hover:bg-[#FFF0F6]"
+                >
+                  Off
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Inline Multiline Canvas Text Editor (Double-Click any Text Layer) */}
         {inlineEditLayer && inlineEditLayer.text && inlineEditScreenPos && (

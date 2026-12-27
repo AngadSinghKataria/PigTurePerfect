@@ -16,6 +16,7 @@ import { RefineEdgeModal } from './selection/RefineEdgeModal';
 import { SelectionOptionsBar } from './selection/SelectionOptionsBar';
 import { TopMenuBar } from './TopMenuBar';
 import { LiquifyModal } from './transform/LiquifyModal';
+import { MultiCropModal } from './superpowers/MultiCropModal';
 
 export const StudioWorkspace: React.FC = () => {
   const engineRef = useRef<StudioEngine | null>(null);
@@ -48,6 +49,8 @@ export const StudioWorkspace: React.FC = () => {
           engine.setCommandPaletteOpen(false);
         } else if (s.liquifyModalOpen) {
           engine.setLiquifyModalOpen(false);
+        } else if (s.multiCropModalOpen) {
+          engine.setMultiCropModalOpen(false);
         } else if (s.blendIfModalLayerId) {
           engine.openBlendIfModal(null);
         } else if (s.gradientModalOpen) {
@@ -154,6 +157,7 @@ export const StudioWorkspace: React.FC = () => {
       <ColorRangeModal engine={engine} snap={snap} />
       <RefineEdgeModal engine={engine} snap={snap} />
       <LiquifyModal engine={engine} snap={snap} />
+      <MultiCropModal engine={engine} snap={snap} />
     </div>
   );
 };

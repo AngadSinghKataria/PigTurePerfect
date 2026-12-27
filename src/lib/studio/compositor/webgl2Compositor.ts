@@ -48,6 +48,11 @@ import {
   SHADOW_GLOW_FX_FRAG_SRC,
   STROKE_FX_FRAG_SRC,
 } from './layerStyleShaders';
+import {
+  bindColorIntelPostUniforms,
+  COLOR_INTEL_POST_FRAG_SRC,
+  hasActiveColorReplacements,
+} from '../superpowers/colorIntel';
 
 // GPU Projective 4-corner Perspective Warp shader (60fps on 4K images)
 const WARP_FRAG_SRC = `#version 300 es
@@ -113,6 +118,7 @@ export class WebGL2Compositor implements StudioCompositor {
   private innerOverlayProg: WebGLProgram | null = null;
   private meshRenderer: WebGL2WarpMeshRenderer | null = null;
   private smartFilterProg: WebGLProgram | null = null;
+  private colorIntelProg: WebGLProgram | null = null;
 
   private fboWidth = 0;
   private fboHeight = 0;
@@ -173,7 +179,8 @@ export class WebGL2Compositor implements StudioCompositor {
         this.strokeFxProg &&
         this.shadowGlowProg &&
         this.innerOverlayProg &&
-        this.smartFilterProg
+        this.smartFilterProg &&
+        this.colorIntelProg
     );
   }
 
@@ -202,6 +209,7 @@ export class WebGL2Compositor implements StudioCompositor {
     this.shadowGlowProg = this.compileProgram(gl, QUAD_VERT_SRC, SHADOW_GLOW_FX_FRAG_SRC);
     this.innerOverlayProg = this.compileProgram(gl, QUAD_VERT_SRC, INNER_OVERLAY_FX_FRAG_SRC);
     this.smartFilterProg = this.compileProgram(gl, QUAD_VERT_SRC, SMART_FILTER_FRAG_SRC);
+    this.colorIntelProg = this.compileProgram(gl, QUAD_VERT_SRC, COLOR_INTEL_POST_FRAG_SRC);
 
     if (!this.isAvailable()) {
       this.gl = null;
@@ -1455,10 +1463,22 @@ export class WebGL2Compositor implements StudioCompositor {
       gl.viewport(0, 0, cw, ch);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      this.runBlendPass(gl, finalFbo.tex, finalFbo.tex, null, {
-        opacity: 0,
-        blendMode: 'normal',
-      });
+      const needsColorIntel =
+        hasActiveColorReplacements(doc.colorReplacements) ||
+        (doc.colorProofing && doc.colorProofing !== 'none');
+      if (needsColorIntel && this.colorIntelProg) {
+        gl.useProgram(this.colorIntelProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, finalFbo.tex);
+        gl.uniform1i(gl.getUniformLocation(this.colorIntelProg, 'u_srcTex'), 0);
+        bindColorIntelPostUniforms(gl, this.colorIntelProg, doc.colorReplacements, doc.colorProofing ?? 'none');
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else {
+        this.runBlendPass(gl, finalFbo.tex, finalFbo.tex, null, {
+          opacity: 0,
+          blendMode: 'normal',
+        });
+      }
       gl.bindVertexArray(null);
     } finally {
       this.releaseFbo(rootA);
@@ -1689,6 +1709,7 @@ export class WebGL2Compositor implements StudioCompositor {
     this.innerOverlayProg = null;
     this.meshRenderer = null;
     this.smartFilterProg = null;
+    this.colorIntelProg = null;
     this.quadVao = null;
     this.quadBuf = null;
     this.allFbos = [];
@@ -1740,6 +1761,7 @@ export class WebGL2Compositor implements StudioCompositor {
       if (this.innerOverlayProg) gl.deleteProgram(this.innerOverlayProg);
       if (this.meshRenderer) this.meshRenderer.dispose();
       if (this.smartFilterProg) gl.deleteProgram(this.smartFilterProg);
+      if (this.colorIntelProg) gl.deleteProgram(this.colorIntelProg);
       if (this.quadVao) gl.deleteVertexArray(this.quadVao);
       if (this.quadBuf) gl.deleteBuffer(this.quadBuf);
     }

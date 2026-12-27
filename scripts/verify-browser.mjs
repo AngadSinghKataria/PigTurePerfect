@@ -725,6 +725,96 @@ try {
   });
   saveShotCopy('studio-phase7-transform-liquify.png');
 
+  // PigTure Studio Pro — Phase 8 E2E (Color Intelligence Palette/Swap/CVD/WCAG, Macro Recorder/Replay, Multi-Ratio Safe-Zones & Multi-Crop Pack)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // 1) Color Intelligence Suite: Extract Palette, Live Color Swap, Live CVD Preview & WCAG Audit
+  await page.locator('[data-inspector-tab="color-intel"]').click();
+  await page.locator('[data-color-intel-panel]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-palette-swatch]').first().waitFor({ state: 'visible', timeout: 8000 });
+  const swatchCountP8 = await page.locator('[data-palette-swatch]').count();
+  if (swatchCountP8 < 4) {
+    errors.push(`Phase 8 expected >=4 extracted palette swatches, found ${swatchCountP8}`);
+  }
+  await page.locator('[data-copy-css-vars]').click();
+
+  // Add a live non-destructive color swap from the first swatch
+  await page.locator('[data-swap-swatch]').first().click();
+  await page.locator('[data-color-swap-rule]').first().waitFor({ state: 'visible', timeout: 5000 });
+
+  // Toggle live Deuteranopia CVD preview and confirm viewport pill appears, then reset to Normal
+  await page.locator('[data-cvd-mode="deuteranopia"]').click();
+  await page.locator('[data-cvd-active-pill]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(150);
+  await page.locator('[data-cvd-mode="none"]').click();
+  await page.locator('[data-cvd-active-pill]').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // Confirm live Text WCAG contrast audit row is present
+  const wcagRowsP8 = await page.locator('[data-wcag-audit-row]').count();
+  if (wcagRowsP8 < 1) {
+    errors.push(`Phase 8 expected >=1 live Text WCAG contrast audit row, found ${wcagRowsP8}`);
+  }
+
+  // 2) Macro / Recipe Recorder & Starter Replay
+  await page.locator('[data-inspector-tab="macros"]').click();
+  await page.locator('[data-macro-panel]').waitFor({ state: 'visible', timeout: 5000 });
+  const macroCardCount = await page.locator('[data-macro-card]').count();
+  if (macroCardCount < 5) {
+    errors.push(`Phase 8 expected >=5 starter macro recipe cards, found ${macroCardCount}`);
+  }
+  await page.locator('[data-macro-record-start]').click();
+  await page.locator('[data-macro-recording-box]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-macro-recording-box]').getByRole('button', { name: /Color Pop/i }).click();
+  await page.locator('[data-macro-record-stop]').click();
+  await page.waitForTimeout(150);
+  const macroCardCountAfter = await page.locator('[data-macro-card]').count();
+  if (macroCardCountAfter <= macroCardCount) {
+    errors.push(`Phase 8 expected saved custom macro recipe to appear (had ${macroCardCount}, got ${macroCardCountAfter})`);
+  }
+  await page.locator('[data-macro-replay="starter-warm-film-glow"]').click();
+  await page.waitForTimeout(250);
+
+  // 3) Multi-Ratio Social & Print Safe-Zone Overlays + Multi-Crop Modal
+  await page.locator('[data-studio-safezones-btn]').click();
+  await page.locator('[data-multi-crop-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  const cropCardCount = await page.locator('[data-multicrop-card]').count();
+  if (cropCardCount !== 5) {
+    errors.push(`Phase 8 expected 5 multi-crop social/print ratio cards, found ${cropCardCount}`);
+  }
+  const mcModalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (mcModalOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 8 Multi-Crop Modal open');
+  }
+  // Enable live 9:16 Reels/TikTok Safe-Zone Overlay on main canvas, close modal, and switch to Color Intel tab for clean desktop screenshot
+  await page.locator('[data-safezone-quick="reels-9x16"]').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-multi-crop-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+  await page.locator('[data-safezone-active-pill]').waitFor({ state: 'visible', timeout: 5000 });
+
+  await page.locator('[data-inspector-tab="color-intel"]').click();
+  await page.waitForTimeout(300);
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 78;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  const p8DesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (p8DesktopOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 8 Superpowers active');
+  }
+  await page.screenshot({
+    path: path.join(ARTIFACTS_DIR, 'studio-phase8-superpowers.png'),
+    fullPage: false,
+  });
+  saveShotCopy('studio-phase8-superpowers.png');
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
@@ -1460,6 +1550,32 @@ try {
     await vpPage.keyboard.press('Escape');
     await vpPage.locator('[data-liquify-modal]').waitFor({ state: 'hidden', timeout: 5000 });
     await vpPage.locator('[data-tool-id="move"]').click();
+
+    // Phase 8: Verify Color Intel tab, Macros tab, and Multi-Crop Safe-Zones Modal have zero overflow on tablet/mobile
+    for (const tabId of ['color-intel', 'macros']) {
+      await vpPage.locator(`[data-inspector-tab="${tabId}"]`).click();
+      await vpPage.waitForTimeout(150);
+      const p8VpCheck = await vpPage.evaluate(() => ({
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+      }));
+      if (p8VpCheck.scrollW > p8VpCheck.innerW + 1) {
+        errors.push(`Studio (${vpLabel}) Phase 8 ${tabId} tab horizontal overflow: ${p8VpCheck.scrollW} > ${p8VpCheck.innerW}`);
+      }
+    }
+    await vpPage.locator('[data-studio-safezones-btn]').click();
+    await vpPage.locator('[data-multi-crop-modal]').waitFor({ state: 'visible', timeout: 5000 });
+    await vpPage.waitForTimeout(150);
+    const mcVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (mcVpCheck.scrollW > mcVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 8 Multi-Crop Modal horizontal overflow: ${mcVpCheck.scrollW} > ${mcVpCheck.innerW}`);
+    }
+    await vpPage.keyboard.press('Escape');
+    await vpPage.locator('[data-multi-crop-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+
     if (vp.width === 390) {
       await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
         const y = el.getBoundingClientRect().top + window.scrollY - 78;
