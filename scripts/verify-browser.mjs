@@ -206,6 +206,28 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-blur-faces-desktop.png'), fullPage: false });
   saveShotCopy('pigture-blur-faces-desktop.png');
 
+  // Asset Slicer — Custom Named Slices regression check
+  await page.goto(`${ORIGIN}${BASE}/slice-export/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Load Artwork to Slice/i }).click();
+  await page.getByRole('button', { name: /Custom Named Slices/i }).click();
+  const slicerCanvas = page.locator('canvas').first();
+  const slicerBox = await slicerCanvas.boundingBox();
+  if (!slicerBox || slicerBox.width < 100) {
+    errors.push('Slice Export canvas failed to render');
+  } else {
+    await page.mouse.move(slicerBox.x + 60, slicerBox.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(slicerBox.x + 220, slicerBox.y + 180, { steps: 5 });
+    await page.mouse.up();
+    await page.getByRole('button', { name: /^Add Slice$/i }).click();
+    const sliceCount = await page.locator('[data-slice-id]').count();
+    if (sliceCount !== 3) {
+      errors.push(`Expected 3 custom slices after drag + Add Slice, found ${sliceCount}`);
+    }
+    await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'pigture-slicer-custom-slices.png'), fullPage: false });
+    saveShotCopy('pigture-slicer-custom-slices.png');
+  }
+
   // Mobile Viewport Check (390x844)
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();

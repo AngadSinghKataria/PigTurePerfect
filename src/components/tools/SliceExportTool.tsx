@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { Archive, Download, Grid, Plus, Trash2, Sparkles } from 'lucide-react';
+import { Archive, Download, Grid, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { ImageDropzone } from '@/components/ui/ImageDropzone';
 import { usePendingImage } from '@/lib/usePendingImage';
 import { bytesToBlob, canvasToBlob, downloadBlob } from '@/lib/download';
@@ -13,16 +13,127 @@ import {
   encodeTiff,
 } from '@/lib/engines/formats';
 import { resampleBitmap } from '@/lib/engines/resample';
+import {
+  allocateUniqueSliceFilenames,
+  buildGridSlices,
+  clampSliceRect,
+  computeDragRect,
+  createNewCustomSlice,
+  findSliceAtPoint,
+  normalizeScales,
+  pointerToCanvasPoint,
+  removeCustomSlice,
+  sanitizeFilename,
+  sliceFormatMeta,
+  toggleSliceScale,
+  updateDividerPosition,
+  updateSliceRectField,
+  type CustomSlice,
+  type Point2D,
+  type SliceFormat,
+  type SliceRect,
+} from '@/lib/engines/slicer';
 
-interface CustomSlice {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  format: 'png' | 'jpeg' | 'webp';
-  scales: number[]; // [1], [1,2], [1,2,3]
+interface SafeNumberInputProps {
+  value: number;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  onCommit: (raw: string) => void;
+}
+
+const SafeNumberInput: React.FC<SafeNumberInputProps> = ({
+  value,
+  min,
+  max,
+  ariaLabel,
+  onCommit,
+}) => {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={draft}
+      aria-label={ariaLabel}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (next.trim() !== '' && Number.isFinite(Number(next.trim()))) {
+          onCommit(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (draft.trim() !== '' && Number.isFinite(Number(draft.trim()))) {
+          onCommit(draft);
+        }
+        setDraft(String(value));
+      }}
+      className="comic-input w-full px-1.5 py-0.5 text-xs"
+    />
+  );
+};
+
+async function renderSliceBlob(
+  source: HTMLCanvasElement,
+  rect: SliceRect,
+  format: SliceFormat,
+  scale: number
+): Promise<Blob> {
+  const clamped = clampSliceRect(rect, source.width, source.height);
+  const tile = document.createElement('canvas');
+  tile.width = clamped.w;
+  tile.height = clamped.h;
+  const ctx = tile.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not acquire 2D canvas context for slice export.');
+  }
+  if (format === 'jpeg') {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, tile.width, tile.height);
+  }
+  ctx.drawImage(
+    source,
+    clamped.x,
+    clamped.y,
+    clamped.w,
+    clamped.h,
+    0,
+    0,
+    tile.width,
+    tile.height
+  );
+
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const target =
+    safeScale === 1
+      ? tile
+      : bitmapToCanvas(
+          resampleBitmap(
+            canvasToBitmap(tile),
+            Math.max(1, Math.round(tile.width * safeScale)),
+            Math.max(1, Math.round(tile.height * safeScale)),
+            'lanczos3'
+          )
+        );
+
+  const { mime } = sliceFormatMeta(format);
+  const blob = await canvasToBlob(target, mime, 0.92);
+  if (!blob || blob.size === 0) {
+    throw new Error(`Encoded empty blob for ${format} slice.`);
+  }
+  return blob;
 }
 
 export const SliceExportTool: React.FC = () => {
@@ -33,40 +144,103 @@ export const SliceExportTool: React.FC = () => {
   const [cols, setCols] = useState(3);
   const [rowDividers, setRowDividers] = useState<number[]>([1 / 3, 2 / 3]);
   const [colDividers, setColDividers] = useState<number[]>([1 / 3, 2 / 3]);
-  const [gridFormat, setGridFormat] = useState<'png' | 'jpeg' | 'webp'>('png');
+  const [gridFormat, setGridFormat] = useState<SliceFormat>('png');
   const [gridScales, setGridScales] = useState<number[]>([1]);
 
   const [customSlices, setCustomSlices] = useState<CustomSlice[]>([]);
+  const [selectedSliceId, setSelectedSliceId] = useState<string | null>(null);
+  const [draftRect, setDraftRect] = useState<SliceRect | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
   const viewRef = useRef<HTMLCanvasElement>(null);
   const dragGuideRef = useRef<{ axis: 'row' | 'col'; index: number } | null>(null);
-  const drawStartRef = useRef<{ x: number; y: number } | null>(null);
+  const drawStartRef = useRef<Point2D | null>(null);
+  const nextSliceIdRef = useRef(1);
+
+  const activeSliceId =
+    selectedSliceId && customSlices.some((s) => s.id === selectedSliceId)
+      ? selectedSliceId
+      : customSlices[0]?.id ?? null;
 
   const loadSource = useCallback((c: HTMLCanvasElement, name: string) => {
+    dragGuideRef.current = null;
+    drawStartRef.current = null;
+    setDraftRect(null);
+    setStatusMessage(null);
     setSrcCanvas(c);
     setFileName(name);
-    setCustomSlices([
+    const initialId = `slice-${++nextSliceIdRef.current}`;
+    const initialSlice = createNewCustomSlice(
+      [],
+      c.width,
+      c.height,
+      initialId,
       {
-        id: 'slice-1',
-        name: 'hero_banner',
         x: Math.round(c.width * 0.1),
         y: Math.round(c.height * 0.1),
         w: Math.round(c.width * 0.5),
         h: Math.round(c.height * 0.4),
-        format: 'png',
-        scales: [1, 2],
       },
-    ]);
+      'hero_banner'
+    );
+    setCustomSlices([initialSlice]);
+    setSelectedSliceId(initialId);
   }, []);
 
   usePendingImage((c, name) => loadSource(c, name));
 
+  const resetSource = () => {
+    dragGuideRef.current = null;
+    drawStartRef.current = null;
+    setDraftRect(null);
+    setStatusMessage(null);
+    setCustomSlices([]);
+    setSelectedSliceId(null);
+    setSrcCanvas(null);
+  };
+
+  const switchMode = (nextMode: 'grid' | 'custom') => {
+    dragGuideRef.current = null;
+    drawStartRef.current = null;
+    setDraftRect(null);
+    setStatusMessage(null);
+    setMode(nextMode);
+  };
+
   const setGridDims = (r: number, c: number) => {
-    const nr = Math.max(1, Math.min(8, r));
-    const nc = Math.max(1, Math.min(8, c));
+    const nr = Math.max(1, Math.min(8, Math.round(r)));
+    const nc = Math.max(1, Math.min(8, Math.round(c)));
     setRows(nr);
     setCols(nc);
     setRowDividers(Array.from({ length: nr - 1 }, (_, i) => (i + 1) / nr));
     setColDividers(Array.from({ length: nc - 1 }, (_, i) => (i + 1) / nc));
+  };
+
+  const addCustomSlice = () => {
+    if (!srcCanvas) return;
+    const newId = `slice-${++nextSliceIdRef.current}`;
+    setCustomSlices((prev) => [
+      ...prev,
+      createNewCustomSlice(prev, srcCanvas.width, srcCanvas.height, newId),
+    ]);
+    setSelectedSliceId(newId);
+    setStatusMessage(null);
+  };
+
+  const deleteCustomSlice = (id: string) => {
+    const { selectedId: nextSelected } = removeCustomSlice(customSlices, id, activeSliceId);
+    setCustomSlices((prev) => prev.filter((x) => x.id !== id));
+    setSelectedSliceId(nextSelected);
+  };
+
+  const updateCustomSliceRect = (id: string, field: 'x' | 'y' | 'w' | 'h', rawValue: string) => {
+    if (!srcCanvas) return;
+    const maxW = srcCanvas.width;
+    const maxH = srcCanvas.height;
+    setCustomSlices((prev) =>
+      prev.map((s) => (s.id === id ? updateSliceRectField(s, field, rawValue, maxW, maxH) : s))
+    );
   };
 
   useEffect(() => {
@@ -74,7 +248,8 @@ export const SliceExportTool: React.FC = () => {
     if (!srcCanvas || !view) return;
     view.width = srcCanvas.width;
     view.height = srcCanvas.height;
-    const ctx = view.getContext('2d')!;
+    const ctx = view.getContext('2d');
+    if (!ctx) return;
     ctx.drawImage(srcCanvas, 0, 0);
 
     if (mode === 'grid') {
@@ -83,158 +258,255 @@ export const SliceExportTool: React.FC = () => {
       ctx.setLineDash([10, 6]);
       colDividers.forEach((d) => {
         const x = d * view.width;
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, view.height); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, view.height);
+        ctx.stroke();
       });
       rowDividers.forEach((d) => {
         const y = d * view.height;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(view.width, y); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(view.width, y);
+        ctx.stroke();
       });
       ctx.setLineDash([]);
 
-      // Number tiles
-      const xs = [0, ...[...colDividers].sort((a, b) => a - b), 1];
-      const ys = [0, ...[...rowDividers].sort((a, b) => a - b), 1];
-      let num = 1;
-      for (let ry = 0; ry < ys.length - 1; ry++) {
-        for (let cx = 0; cx < xs.length - 1; cx++) {
-          const tx = xs[cx] * view.width + 12;
-          const ty = ys[ry] * view.height + 28;
-          ctx.fillStyle = '#FFD23F';
-          ctx.strokeStyle = '#3B1F16';
-          ctx.lineWidth = 2.5;
-          ctx.fillRect(tx - 6, ty - 20, 34, 26);
-          ctx.strokeRect(tx - 6, ty - 20, 34, 26);
-          ctx.fillStyle = '#3B1F16';
-          ctx.font = 'bold 16px Fredoka, sans-serif';
-          ctx.fillText(`#${num++}`, tx, ty - 2);
-        }
+      const tiles = buildGridSlices(view.width, view.height, colDividers, rowDividers);
+      for (const tile of tiles) {
+        const tx = Math.min(view.width - 36, tile.x + 12);
+        const ty = Math.min(view.height - 8, tile.y + 28);
+        ctx.fillStyle = '#FFD23F';
+        ctx.strokeStyle = '#3B1F16';
+        ctx.lineWidth = 2.5;
+        ctx.fillRect(tx - 6, ty - 20, 36, 26);
+        ctx.strokeRect(tx - 6, ty - 20, 36, 26);
+        ctx.fillStyle = '#3B1F16';
+        ctx.font = 'bold 16px Fredoka, sans-serif';
+        ctx.fillText(`#${tile.index}`, tx, ty - 2);
       }
     } else {
       customSlices.forEach((s) => {
-        ctx.strokeStyle = '#38BDF8';
-        ctx.lineWidth = 3;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.fillRect(s.x, s.y, s.w, s.h);
-        ctx.strokeRect(s.x, s.y, s.w, s.h);
-        ctx.fillStyle = '#3B1F16';
-        ctx.fillRect(s.x, Math.max(0, s.y - 24), Math.max(96, s.name.length * 9 + 14), 24);
-        ctx.fillStyle = '#FFD23F';
+        const rect = clampSliceRect(s, view.width, view.height);
+        const isSelected = s.id === activeSliceId;
+        ctx.strokeStyle = isSelected ? '#FF5470' : '#38BDF8';
+        ctx.lineWidth = isSelected ? 4 : 3;
+        ctx.fillStyle = isSelected ? 'rgba(255, 84, 112, 0.20)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+        const displayName = (s.name.trim() || s.id).slice(0, 28);
         ctx.font = 'bold 13px Fredoka, sans-serif';
-        ctx.fillText(s.name, s.x + 6, Math.max(16, s.y - 8));
+        const labelW = Math.min(view.width, Math.max(88, Math.ceil(ctx.measureText(displayName).width) + 16));
+        const labelX = Math.max(0, Math.min(view.width - labelW, rect.x));
+        const labelY = rect.y >= 24 ? rect.y - 24 : rect.y;
+
+        ctx.fillStyle = isSelected ? '#FF5470' : '#3B1F16';
+        ctx.fillRect(labelX, labelY, labelW, 24);
+        ctx.fillStyle = isSelected ? '#FFFFFF' : '#FFD23F';
+        ctx.fillText(displayName, labelX + 8, labelY + 16);
       });
+
+      if (draftRect) {
+        const rect = clampSliceRect(draftRect, view.width, view.height);
+        ctx.save();
+        ctx.strokeStyle = '#3B1F16';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 5]);
+        ctx.fillStyle = 'rgba(255, 210, 63, 0.24)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.setLineDash([]);
+        const dimLabel = `${rect.w}×${rect.h}`;
+        ctx.font = 'bold 12px Fredoka, sans-serif';
+        const badgeW = Math.ceil(ctx.measureText(dimLabel).width) + 14;
+        const bx = Math.max(0, Math.min(view.width - badgeW, rect.x));
+        const by = rect.y >= 22 ? rect.y - 22 : rect.y;
+        ctx.fillStyle = '#FFD23F';
+        ctx.fillRect(bx, by, badgeW, 20);
+        ctx.fillStyle = '#3B1F16';
+        ctx.fillText(dimLabel, bx + 7, by + 14);
+        ctx.restore();
+      }
     }
-  }, [srcCanvas, mode, colDividers, rowDividers, customSlices]);
+  }, [srcCanvas, mode, colDividers, rowDividers, customSlices, activeSliceId, draftRect]);
+
+  const exportSingleSlice = async (slice: CustomSlice) => {
+    if (!srcCanvas || isExporting) return;
+    setIsExporting(true);
+    setStatusMessage(null);
+    try {
+      const scales = normalizeScales(slice.scales);
+      const primaryScale = scales[0];
+      const [{ filename }] = allocateUniqueSliceFilenames(
+        slice.name,
+        slice.format,
+        [primaryScale],
+        new Set<string>(),
+        slice.id
+      );
+      const blob = await renderSliceBlob(srcCanvas, slice, slice.format, primaryScale);
+      downloadBlob(blob, filename);
+      setStatusMessage(`Exported ${filename}`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const exportSlicesZip = async () => {
-    if (!srcCanvas) return;
-    const zip = new JSZip();
-    const base = fileName.replace(/\.[^.]+$/, '');
-
-    const addCropToZip = async (
-      name: string,
-      sx: number,
-      sy: number,
-      sw: number,
-      sh: number,
-      fmt: 'png' | 'jpeg' | 'webp',
-      scales: number[]
-    ) => {
-      const tile = document.createElement('canvas');
-      tile.width = Math.max(1, Math.round(sw));
-      tile.height = Math.max(1, Math.round(sh));
-      tile.getContext('2d')!.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, tile.width, tile.height);
-      const bmp = canvasToBitmap(tile);
-      const mime = fmt === 'jpeg' ? 'image/jpeg' : fmt === 'webp' ? 'image/webp' : 'image/png';
-      const ext = fmt === 'jpeg' ? 'jpg' : fmt;
-
-      for (const sc of scales) {
-        const target = sc === 1 ? tile : bitmapToCanvas(resampleBitmap(bmp, tile.width * sc, tile.height * sc, 'lanczos3'));
-        const blob = await canvasToBlob(target, mime, 0.92);
-        const suffix = sc === 1 ? '' : `@${sc}x`;
-        zip.file(`${name}${suffix}.${ext}`, blob);
-      }
-    };
-
-    if (mode === 'grid') {
-      const xs = [0, ...[...colDividers].sort((a, b) => a - b), 1];
-      const ys = [0, ...[...rowDividers].sort((a, b) => a - b), 1];
-      let idx = 1;
-      for (let ry = 0; ry < ys.length - 1; ry++) {
-        for (let cx = 0; cx < xs.length - 1; cx++) {
-          await addCropToZip(
-            `${base}_r${ry + 1}_c${cx + 1}_${idx++}`,
-            xs[cx] * srcCanvas.width,
-            ys[ry] * srcCanvas.height,
-            (xs[cx + 1] - xs[cx]) * srcCanvas.width,
-            (ys[ry + 1] - ys[ry]) * srcCanvas.height,
-            gridFormat,
-            gridScales
-          );
-        }
-      }
-    } else {
-      for (const s of customSlices) {
-        await addCropToZip(s.name || s.id, s.x, s.y, s.w, s.h, s.format, s.scales);
-      }
+    if (!srcCanvas || isExporting) return;
+    if (mode === 'custom' && customSlices.length === 0) {
+      setStatusMessage('Add at least one custom slice before exporting a ZIP.');
+      return;
     }
 
-    const blob = await zip.generateAsync({ type: 'blob' });
-    downloadBlob(blob, `${base}-slices.zip`);
+    setIsExporting(true);
+    setStatusMessage(null);
+    try {
+      const zip = new JSZip();
+      const base = sanitizeFilename(fileName.replace(/\.[^.]+$/, ''), 'asset');
+      const usedLowerNames = new Set<string>();
+      let exportedFiles = 0;
+
+      if (mode === 'grid') {
+        const tiles = buildGridSlices(srcCanvas.width, srcCanvas.height, colDividers, rowDividers);
+        const scales = normalizeScales(gridScales);
+        for (const tile of tiles) {
+          const rawName = `${base}_r${tile.row}_c${tile.col}_${tile.index}`;
+          const entries = allocateUniqueSliceFilenames(
+            rawName,
+            gridFormat,
+            scales,
+            usedLowerNames,
+            `tile_${tile.index}`
+          );
+          for (const entry of entries) {
+            const blob = await renderSliceBlob(srcCanvas, tile, gridFormat, entry.scale);
+            zip.file(entry.filename, blob);
+            exportedFiles++;
+          }
+        }
+      } else {
+        for (let i = 0; i < customSlices.length; i++) {
+          const s = customSlices[i];
+          const entries = allocateUniqueSliceFilenames(
+            s.name,
+            s.format,
+            s.scales,
+            usedLowerNames,
+            `slice_${i + 1}`
+          );
+          for (const entry of entries) {
+            const blob = await renderSliceBlob(srcCanvas, s, s.format, entry.scale);
+            zip.file(entry.filename, blob);
+            exportedFiles++;
+          }
+        }
+      }
+
+      if (exportedFiles === 0) {
+        setStatusMessage('No valid slices were available to export.');
+        return;
+      }
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const zipName = `${base}-slices.zip`;
+      downloadBlob(blob, zipName);
+      setStatusMessage(`Exported ${exportedFiles} file${exportedFiles === 1 ? '' : 's'} to ${zipName}`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? `ZIP export failed: ${err.message}` : 'ZIP export failed.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const exportProFormat = async (fmt: 'psd' | 'tiff' | 'pdf' | 'favicon-pack') => {
-    if (!srcCanvas) return;
-    const base = fileName.replace(/\.[^.]+$/, '');
-    const bmp = canvasToBitmap(srcCanvas);
+    if (!srcCanvas || isExporting) return;
+    setIsExporting(true);
+    setStatusMessage(null);
+    try {
+      const base = sanitizeFilename(fileName.replace(/\.[^.]+$/, ''), 'asset');
+      const bmp = canvasToBitmap(srcCanvas);
 
-    if (fmt === 'psd') {
-      const bytes = encodePsd(bmp.width, bmp.height, bmp, [{ name: 'Artwork Layer', bitmap: bmp }]);
-      downloadBlob(bytesToBlob(bytes, 'image/vnd.adobe.photoshop'), `${base}.psd`);
-    } else if (fmt === 'tiff') {
-      const bytes = encodeTiff(bmp);
-      downloadBlob(bytesToBlob(bytes, 'image/tiff'), `${base}.tif`);
-    } else if (fmt === 'pdf') {
-      const bytes = encodePdfFromDataUrl(srcCanvas.toDataURL('image/png'), srcCanvas.width, srcCanvas.height, 'PNG');
-      downloadBlob(bytesToBlob(bytes, 'application/pdf'), `${base}-print.pdf`);
-    } else {
-      // Complete Favicon & App Icon Pack ZIP!
-      const zip = new JSZip();
-      const sizes = [16, 32, 48, 64, 128, 180, 192, 512];
-      for (const sz of sizes) {
-        const res = bitmapToCanvas(resampleBitmap(bmp, sz, sz, 'lanczos3'));
-        const blob = await canvasToBlob(res, 'image/png');
-        const fname = sz === 180 ? 'apple-touch-icon.png' : `icon-${sz}x${sz}.png`;
-        zip.file(fname, blob);
+      if (fmt === 'psd') {
+        const bytes = encodePsd(bmp.width, bmp.height, bmp, [{ name: 'Artwork Layer', bitmap: bmp }]);
+        downloadBlob(bytesToBlob(bytes, 'image/vnd.adobe.photoshop'), `${base}.psd`);
+      } else if (fmt === 'tiff') {
+        const bytes = encodeTiff(bmp);
+        downloadBlob(bytesToBlob(bytes, 'image/tiff'), `${base}.tif`);
+      } else if (fmt === 'pdf') {
+        const bytes = encodePdfFromDataUrl(
+          srcCanvas.toDataURL('image/png'),
+          srcCanvas.width,
+          srcCanvas.height,
+          'PNG'
+        );
+        downloadBlob(bytesToBlob(bytes, 'application/pdf'), `${base}-print.pdf`);
+      } else {
+        const zip = new JSZip();
+        const sizes = [16, 32, 48, 64, 128, 180, 192, 512];
+        for (const sz of sizes) {
+          const res = bitmapToCanvas(resampleBitmap(bmp, sz, sz, 'lanczos3'));
+          const blob = await canvasToBlob(res, 'image/png');
+          const fname = sz === 180 ? 'apple-touch-icon.png' : `icon-${sz}x${sz}.png`;
+          zip.file(fname, blob);
+        }
+        zip.file('favicon.ico', encodeIco(bmp, [16, 32, 48]));
+        zip.file(
+          'favicon-head.html',
+          `<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<link rel="icon" type="image/png" sizes="32x32" href="/icon-32x32.png">\n<link rel="icon" type="image/png" sizes="192x192" href="/icon-192x192.png">\n`
+        );
+        const blob = await zip.generateAsync({ type: 'blob' });
+        downloadBlob(blob, `${base}-favicon-app-icons.zip`);
       }
-      zip.file('favicon.ico', encodeIco(bmp, [16, 32, 48]));
-      zip.file(
-        'favicon-head.html',
-        `<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<link rel="icon" type="image/png" sizes="32x32" href="/icon-32x32.png">\n<link rel="icon" type="image/png" sizes="192x192" href="/icon-192x192.png">\n`
-      );
-      const blob = await zip.generateAsync({ type: 'blob' });
-      downloadBlob(blob, `${base}-favicon-app-icons.zip`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
+    } finally {
+      setIsExporting(false);
     }
   };
 
   if (!srcCanvas) {
-    return <ImageDropzone onImageLoaded={loadSource} samplePreset="barn-portrait" sampleLabel="Load Artwork to Slice & Export" />;
+    return (
+      <ImageDropzone
+        onImageLoaded={loadSource}
+        samplePreset="barn-portrait"
+        sampleLabel="Load Artwork to Slice & Export"
+      />
+    );
   }
+
+  const canExportZip = !isExporting && (mode === 'grid' || customSlices.length > 0);
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-extrabold">Visual Slicer &amp; Pro Pack</h2>
-          <button type="button" onClick={() => setSrcCanvas(null)} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
+          <button
+            type="button"
+            onClick={resetSource}
+            className="comic-btn comic-btn-white px-2.5 py-1 text-xs"
+          >
             New Image
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => setMode('grid')} className={`comic-btn py-2 text-xs ${mode === 'grid' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
+          <button
+            type="button"
+            onClick={() => switchMode('grid')}
+            className={`comic-btn py-2 text-xs ${mode === 'grid' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+          >
             <Grid className="h-3.5 w-3.5" /> Auto-Grid &amp; Guides
           </button>
-          <button type="button" onClick={() => setMode('custom')} className={`comic-btn py-2 text-xs ${mode === 'custom' ? 'comic-btn-yellow' : 'comic-btn-white'}`}>
+          <button
+            type="button"
+            onClick={() => switchMode('custom')}
+            className={`comic-btn py-2 text-xs ${mode === 'custom' ? 'comic-btn-yellow' : 'comic-btn-white'}`}
+          >
             <Plus className="h-3.5 w-3.5" /> Custom Named Slices
           </button>
         </div>
@@ -257,13 +529,46 @@ export const SliceExportTool: React.FC = () => {
                   {lbl as string}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setGridDims(rows, cols)}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#3B1F16] bg-white px-2.5 py-1 text-[11px] font-extrabold hover:bg-[#FFE3EF]"
+                title="Reset dragged guide dividers to even spacing"
+              >
+                <RotateCcw className="h-3 w-3" /> Reset Guides
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="text-xs font-extrabold">Rows: {rows}</label><input type="range" min={1} max={6} value={rows} onChange={(e) => setGridDims(Number(e.target.value), cols)} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Cols: {cols}</label><input type="range" min={1} max={6} value={cols} onChange={(e) => setGridDims(rows, Number(e.target.value))} className="pig-slider" /></div>
+              <div>
+                <label className="text-xs font-extrabold">Rows: {rows}</label>
+                <input
+                  type="range"
+                  min={1}
+                  max={6}
+                  value={rows}
+                  onChange={(e) => setGridDims(Number(e.target.value), cols)}
+                  className="pig-slider"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-extrabold">Cols: {cols}</label>
+                <input
+                  type="range"
+                  min={1}
+                  max={6}
+                  value={cols}
+                  onChange={(e) => setGridDims(rows, Number(e.target.value))}
+                  className="pig-slider"
+                />
+              </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-              <select value={gridFormat} onChange={(e) => setGridFormat(e.target.value as 'png' | 'jpeg' | 'webp')} className="comic-input text-xs">
+              <select
+                value={gridFormat}
+                onChange={(e) => setGridFormat(e.target.value as SliceFormat)}
+                aria-label="Grid export format"
+                className="comic-input text-xs"
+              >
                 <option value="png">PNG</option>
                 <option value="jpeg">JPEG</option>
                 <option value="webp">WebP</option>
@@ -275,11 +580,7 @@ export const SliceExportTool: React.FC = () => {
                     <button
                       key={sc}
                       type="button"
-                      onClick={() =>
-                        setGridScales((prev) =>
-                          active && prev.length > 1 ? prev.filter((x) => x !== sc) : active ? prev : [...prev, sc].sort()
-                        )
-                      }
+                      onClick={() => setGridScales((prev) => toggleSliceScale(prev, sc))}
                       className={`rounded-lg border-2 border-[#3B1F16] px-2 py-0.5 text-xs font-extrabold ${
                         active ? 'bg-[#57CC99]' : 'bg-white'
                       }`}
@@ -292,48 +593,194 @@ export const SliceExportTool: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
-            <p className="text-xs font-bold text-[#5C3629]">Drag directly on the canvas to create new named slices:</p>
-            <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
-              {customSlices.map((s) => (
-                <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-2 text-xs">
-                  <input
-                    type="text"
-                    value={s.name}
-                    onChange={(e) =>
-                      setCustomSlices((prev) => prev.map((x) => (x.id === s.id ? { ...x, name: e.target.value } : x)))
-                    }
-                    className="comic-input w-28 py-0.5 text-xs"
-                  />
-                  <select
-                    value={s.format}
-                    onChange={(e) =>
-                      setCustomSlices((prev) =>
-                        prev.map((x) => (x.id === s.id ? { ...x, format: e.target.value as 'png' | 'jpeg' | 'webp' } : x))
-                      )
-                    }
-                    className="comic-input py-0.5 text-xs"
-                  >
-                    <option value="png">PNG</option>
-                    <option value="jpeg">JPG</option>
-                    <option value="webp">WebP</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setCustomSlices((prev) => prev.filter((x) => x.id !== s.id))}
-                    aria-label="Delete slice"
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-[#FF5470]" />
-                  </button>
-                </div>
-              ))}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#5C3629]">
+                Drag on canvas or add slices ({customSlices.length}):
+              </p>
+              <button
+                type="button"
+                onClick={addCustomSlice}
+                className="comic-btn comic-btn-green px-2.5 py-1 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Slice
+              </button>
             </div>
+
+            {customSlices.length === 0 ? (
+              <div className="rounded-xl border-2 border-dashed border-[#3B1F16]/40 bg-[#FFF9F2] p-4 text-center text-xs font-bold text-[#5C3629]">
+                No custom slices yet. Click <span className="font-extrabold">+ Add Slice</span> or drag on the canvas to draw one.
+              </div>
+            ) : (
+              <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                {customSlices.map((s) => {
+                  const isSelected = s.id === activeSliceId;
+                  const scales = normalizeScales(s.scales);
+                  return (
+                    <div
+                      key={s.id}
+                      data-slice-id={s.id}
+                      onClick={() => setSelectedSliceId(s.id)}
+                      className={`space-y-2 rounded-xl border-2 p-2.5 text-xs transition-colors ${
+                        isSelected
+                          ? 'border-[#FF5470] bg-[#FFF0F6]'
+                          : 'border-[#3B1F16] bg-[#FFF9F2]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={s.name}
+                          placeholder="slice_name"
+                          aria-label="Slice name"
+                          onChange={(e) => {
+                            const nextName = e.target.value;
+                            setCustomSlices((prev) =>
+                              prev.map((x) => (x.id === s.id ? { ...x, name: nextName } : x))
+                            );
+                          }}
+                          className="comic-input min-w-0 flex-1 py-0.5 text-xs"
+                        />
+                        <select
+                          value={s.format}
+                          aria-label="Slice format"
+                          onChange={(e) => {
+                            const nextFormat = e.target.value as SliceFormat;
+                            setCustomSlices((prev) =>
+                              prev.map((x) => (x.id === s.id ? { ...x, format: nextFormat } : x))
+                            );
+                          }}
+                          className="comic-input py-0.5 text-xs"
+                        >
+                          <option value="png">PNG</option>
+                          <option value="jpeg">JPG</option>
+                          <option value="webp">WebP</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void exportSingleSlice(s);
+                          }}
+                          disabled={isExporting}
+                          aria-label={`Export slice ${s.name || s.id}`}
+                          title="Download this slice"
+                          className="rounded-lg border-2 border-[#3B1F16] bg-white p-1 hover:bg-[#57CC99] disabled:opacity-50"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[#3B1F16]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteCustomSlice(s.id);
+                          }}
+                          aria-label={`Delete slice ${s.name || s.id}`}
+                          title="Delete slice"
+                          className="rounded-lg border-2 border-[#3B1F16] bg-white p-1 hover:bg-[#FFE3EF]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-[#FF5470]" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] font-extrabold text-[#5C3629]">X</span>
+                          <SafeNumberInput
+                            value={s.x}
+                            min={0}
+                            max={Math.max(0, srcCanvas.width - 1)}
+                            ariaLabel="Slice X"
+                            onCommit={(raw) => updateCustomSliceRect(s.id, 'x', raw)}
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] font-extrabold text-[#5C3629]">Y</span>
+                          <SafeNumberInput
+                            value={s.y}
+                            min={0}
+                            max={Math.max(0, srcCanvas.height - 1)}
+                            ariaLabel="Slice Y"
+                            onCommit={(raw) => updateCustomSliceRect(s.id, 'y', raw)}
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] font-extrabold text-[#5C3629]">W</span>
+                          <SafeNumberInput
+                            value={s.w}
+                            min={1}
+                            max={Math.max(1, srcCanvas.width - s.x)}
+                            ariaLabel="Slice width"
+                            onCommit={(raw) => updateCustomSliceRect(s.id, 'w', raw)}
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] font-extrabold text-[#5C3629]">H</span>
+                          <SafeNumberInput
+                            value={s.h}
+                            min={1}
+                            max={Math.max(1, srcCanvas.height - s.y)}
+                            ariaLabel="Slice height"
+                            onCommit={(raw) => updateCustomSliceRect(s.id, 'h', raw)}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#5C3629]">
+                          {s.w}×{s.h}px
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3].map((sc) => {
+                            const active = scales.includes(sc);
+                            return (
+                              <button
+                                key={sc}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCustomSlices((prev) =>
+                                    prev.map((x) =>
+                                      x.id === s.id
+                                        ? { ...x, scales: toggleSliceScale(x.scales, sc) }
+                                        : x
+                                    )
+                                  );
+                                }}
+                                aria-pressed={active}
+                                className={`rounded-lg border-2 border-[#3B1F16] px-1.5 py-0.5 text-[11px] font-extrabold ${
+                                  active ? 'bg-[#57CC99]' : 'bg-white'
+                                }`}
+                              >
+                                @{sc}x
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        <button type="button" onClick={exportSlicesZip} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-          <Archive className="h-4 w-4" /> Export All Slices as ZIP
+        <button
+          type="button"
+          onClick={() => void exportSlicesZip()}
+          disabled={!canExportZip}
+          className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
+        >
+          <Archive className="h-4 w-4" />{' '}
+          {isExporting ? 'Exporting Slices...' : 'Export All Slices as ZIP'}
         </button>
+
+        {statusMessage && (
+          <p role="status" className="rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] px-3 py-1.5 text-xs font-bold text-[#3B1F16]">
+            {statusMessage}
+          </p>
+        )}
 
         {/* Pro Multi-Format Exporter */}
         <div className="space-y-2 border-t-2 border-[#3B1F16]/15 pt-4">
@@ -341,16 +788,36 @@ export const SliceExportTool: React.FC = () => {
             Pro Multi-Format &amp; Icon Pack Exports
           </p>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => exportProFormat('psd')} className="comic-btn comic-btn-white py-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void exportProFormat('psd')}
+              disabled={isExporting}
+              className="comic-btn comic-btn-white py-2 text-xs"
+            >
               <Download className="h-3.5 w-3.5" /> Layered PSD
             </button>
-            <button type="button" onClick={() => exportProFormat('tiff')} className="comic-btn comic-btn-white py-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void exportProFormat('tiff')}
+              disabled={isExporting}
+              className="comic-btn comic-btn-white py-2 text-xs"
+            >
               <Download className="h-3.5 w-3.5" /> Print TIFF
             </button>
-            <button type="button" onClick={() => exportProFormat('pdf')} className="comic-btn comic-btn-white py-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void exportProFormat('pdf')}
+              disabled={isExporting}
+              className="comic-btn comic-btn-white py-2 text-xs"
+            >
               <Download className="h-3.5 w-3.5" /> High-DPI PDF
             </button>
-            <button type="button" onClick={() => exportProFormat('favicon-pack')} className="comic-btn comic-btn-green py-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void exportProFormat('favicon-pack')}
+              disabled={isExporting}
+              className="comic-btn comic-btn-green py-2 text-xs"
+            >
               <Sparkles className="h-3.5 w-3.5" /> Favicon / Icon ZIP
             </button>
           </div>
@@ -362,66 +829,132 @@ export const SliceExportTool: React.FC = () => {
         <p className="mb-2 text-xs font-extrabold text-[#5C3629]">
           {mode === 'grid'
             ? 'Drag any dashed pink guide line to customize row/column slice sizes!'
-            : 'Click and drag on the canvas to draw a custom named slice rectangle!'}
+            : 'Click and drag on the canvas to draw a custom named slice rectangle, or click a slice to select it!'}
         </p>
         <div className="checkerboard-bg flex items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] p-3">
           <canvas
             ref={viewRef}
             onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Synthetic pointer events without active pointerId can safely skip capture
+              }
               const rect = e.currentTarget.getBoundingClientRect();
-              const nx = (e.clientX - rect.left) / rect.width;
-              const ny = (e.clientY - rect.top) / rect.height;
+              if (rect.width <= 0 || rect.height <= 0) return;
+
               if (mode === 'grid') {
+                const nx = (e.clientX - rect.left) / rect.width;
+                const ny = (e.clientY - rect.top) / rect.height;
                 const cIdx = colDividers.findIndex((d) => Math.abs(d - nx) < 0.03);
-                if (cIdx >= 0) { dragGuideRef.current = { axis: 'col', index: cIdx }; return; }
+                if (cIdx >= 0) {
+                  dragGuideRef.current = { axis: 'col', index: cIdx };
+                  return;
+                }
                 const rIdx = rowDividers.findIndex((d) => Math.abs(d - ny) < 0.03);
-                if (rIdx >= 0) { dragGuideRef.current = { axis: 'row', index: rIdx }; return; }
+                if (rIdx >= 0) {
+                  dragGuideRef.current = { axis: 'row', index: rIdx };
+                  return;
+                }
               } else {
-                drawStartRef.current = {
-                  x: Math.round(nx * e.currentTarget.width),
-                  y: Math.round(ny * e.currentTarget.height),
-                };
+                const pt = pointerToCanvasPoint(
+                  e.clientX,
+                  e.clientY,
+                  rect,
+                  e.currentTarget.width,
+                  e.currentTarget.height
+                );
+                if (pt) {
+                  drawStartRef.current = pt;
+                  setDraftRect(null);
+                }
               }
             }}
             onPointerMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
-              const nx = Math.max(0.03, Math.min(0.97, (e.clientX - rect.left) / rect.width));
-              const ny = Math.max(0.03, Math.min(0.97, (e.clientY - rect.top) / rect.height));
+              if (rect.width <= 0 || rect.height <= 0) return;
+
               if (dragGuideRef.current) {
+                const nx = (e.clientX - rect.left) / rect.width;
+                const ny = (e.clientY - rect.top) / rect.height;
                 const { axis, index } = dragGuideRef.current;
                 if (axis === 'col') {
-                  setColDividers((prev) => prev.map((v, i) => (i === index ? nx : v)));
+                  setColDividers((prev) => updateDividerPosition(prev, index, nx));
                 } else {
-                  setRowDividers((prev) => prev.map((v, i) => (i === index ? ny : v)));
+                  setRowDividers((prev) => updateDividerPosition(prev, index, ny));
+                }
+              } else if (mode === 'custom' && drawStartRef.current) {
+                const pt = pointerToCanvasPoint(
+                  e.clientX,
+                  e.clientY,
+                  rect,
+                  e.currentTarget.width,
+                  e.currentTarget.height
+                );
+                if (pt) {
+                  setDraftRect(
+                    computeDragRect(
+                      drawStartRef.current,
+                      pt,
+                      e.currentTarget.width,
+                      e.currentTarget.height,
+                      1
+                    )
+                  );
                 }
               }
             }}
             onPointerUp={(e) => {
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // Ignore if capture was never active
+              }
+
               dragGuideRef.current = null;
-              if (mode === 'custom' && drawStartRef.current) {
+
+              const start = drawStartRef.current;
+              drawStartRef.current = null;
+              setDraftRect(null);
+
+              if (mode === 'custom' && start && srcCanvas) {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const ex = Math.round(((e.clientX - rect.left) / rect.width) * e.currentTarget.width);
-                const ey = Math.round(((e.clientY - rect.top) / rect.height) * e.currentTarget.height);
-                const w = Math.abs(ex - drawStartRef.current.x);
-                const h = Math.abs(ey - drawStartRef.current.y);
-                if (w > 12 && h > 12) {
+                const end = pointerToCanvasPoint(
+                  e.clientX,
+                  e.clientY,
+                  rect,
+                  e.currentTarget.width,
+                  e.currentTarget.height
+                );
+                const createdRect = computeDragRect(
+                  start,
+                  end,
+                  srcCanvas.width,
+                  srcCanvas.height,
+                  12
+                );
+                if (createdRect) {
+                  const newId = `slice-${++nextSliceIdRef.current}`;
                   setCustomSlices((prev) => [
                     ...prev,
-                    {
-                      id: `slice-${Date.now()}`,
-                      name: `slice_${prev.length + 1}`,
-                      x: Math.min(drawStartRef.current!.x, ex),
-                      y: Math.min(drawStartRef.current!.y, ey),
-                      w,
-                      h,
-                      format: 'png',
-                      scales: [1, 2],
-                    },
+                    createNewCustomSlice(prev, srcCanvas.width, srcCanvas.height, newId, createdRect),
                   ]);
+                  setSelectedSliceId(newId);
+                  setStatusMessage(null);
+                } else {
+                  const hit = findSliceAtPoint(customSlices, end);
+                  if (hit) {
+                    setSelectedSliceId(hit.id);
+                  }
                 }
-                drawStartRef.current = null;
               }
+            }}
+            onPointerCancel={() => {
+              dragGuideRef.current = null;
+              drawStartRef.current = null;
+              setDraftRect(null);
             }}
             className="max-h-[480px] max-w-full cursor-crosshair touch-none rounded-lg"
           />
