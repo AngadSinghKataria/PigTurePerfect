@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 
-const rawBase = process.env.BASE_PATH ?? '/PigTurePerfect';
+const rawBase = process.env.BASE_PATH || '/';
 const normalizedBase = rawBase === '/' ? '/' : `/${rawBase.replace(/^\/+|\/+$/g, '')}`;
 const siteUrl = (process.env.SITE_URL ?? 'https://angadsinghkataria.github.io').replace(/\/+$/, '');
 

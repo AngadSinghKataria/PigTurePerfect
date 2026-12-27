@@ -37,7 +37,7 @@ jobs:
       - name: Build static site
         env:
           SITE_URL: ${{ steps.pages.outputs.origin }}
-          BASE_PATH: ${{ steps.pages.outputs.base_path || '/PigTurePerfect' }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path || '/PigTurePerfect/' }}
         run: npm run build
 
       - name: Upload Pages artifact

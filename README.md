@@ -16,7 +16,7 @@ npm install
 npm run dev          # Local dev server
 npm run typecheck    # TypeScript check
 npm test             # Vitest unit tests for core image engines
-npm run build        # Static build to dist/ (defaults to BASE_PATH=/PigTurePerfect)
+npm run build        # Static build to dist/ (defaults to BASE_PATH=/; GitHub Actions sets /PigTurePerfect/)
 ```
 
 ## Deploying to GitHub Pages

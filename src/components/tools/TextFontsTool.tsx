@@ -5,6 +5,7 @@ import { canvasToBlob, downloadBlob, loadImageFromBlob } from '@/lib/download';
 import {
   glyphToSvg,
   inspectFontBuffer,
+  textToVectorData,
   textToVectorSvg,
   type FontInspectionResult,
   type GlyphSummary,
@@ -426,12 +427,16 @@ export const TextFontsTool: React.FC = () => {
                     <Download className="h-3.5 w-3.5" /> Download Text as SVG Outlines
                   </button>
                 </div>
-                <div
-                  className="overflow-x-auto rounded-xl border-2 border-[#3B1F16] bg-white p-3"
-                  dangerouslySetInnerHTML={{
-                    __html: textToVectorSvg(inspection.font, inspectorText, 76, '#3B1F16', '#FF5470', 1.5),
-                  }}
-                />
+                {(() => {
+                  const vec = textToVectorData(inspection.font, inspectorText, 76, 1.5);
+                  return (
+                    <div className="overflow-x-auto rounded-xl border-2 border-[#3B1F16] bg-white p-3">
+                      <svg viewBox={vec.viewBox} width={vec.width} height={vec.height} className="max-w-full">
+                        <path d={vec.pathData} fill="#3B1F16" stroke="#FF5470" strokeWidth={1.5} strokeLinejoin="round" />
+                      </svg>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Interactive Glyph Map */}

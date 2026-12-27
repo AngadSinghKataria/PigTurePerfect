@@ -3,7 +3,7 @@ export const SITE_ORIGIN = (
 ).replace(/\/+$/, '');
 
 export function getBasePath(): string {
-  const raw = import.meta.env?.BASE_URL ?? '/PigTurePerfect/';
+  const raw = import.meta.env?.BASE_URL ?? '/';
   if (raw === '/' || raw === '') return '/';
   return `/${raw.replace(/^\/+|\/+$/g, '')}/`;
 }
