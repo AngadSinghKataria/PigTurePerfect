@@ -19,7 +19,9 @@ export type PigVariant =
   | 'svg-optimizer'
   | 'srcset-blurhash'
   | 'id-exam-photo'
-  | 'marketplace-checker';
+  | 'marketplace-checker'
+  | 'seamless-tile'
+  | 'dataset-prep';
 
 export type ToolCategory =
   | 'Flagship'
@@ -1192,6 +1194,149 @@ export const TOOLS: ToolMeta[] = [
     ],
     relatedSlugs: ['remove-background', 'resize', 'compress', 'id-exam-photo'],
     samplePreset: 'pig-cutout',
+  },
+  {
+    slug: 'seamless-tile-checker',
+    name: 'Seamless Pattern & Texture Checker (Test & Fix Tile Seams)',
+    shortName: 'Tile & Texture Checker',
+    category: 'Filters, Draw, Text & GIFs',
+    badge: 'Fix Tile Seams',
+    accentColor: '#57CC99',
+    pigVariant: 'seamless-tile',
+    title: 'Free Seamless Texture & Tile Checker Online — Test Repeating Patterns & Fix Seams (100% Private)',
+    description:
+      'Test any pattern or game texture in Grid, Half-Drop, Half-Brick, or Mirror repeat view, inspect edges with 50% toroidal offset and a 0–100 Seamless Score + heatmap, and fix visible seams in 1 click right in your browser!',
+    tagline:
+      'Preview textures repeating infinitely (Grid, Half-Drop, Half-Brick, Mirror), spot hidden seams with 50% offset & heatmap, and fix seams in 1 click.',
+    comicTip:
+      'Oink! Flip on "50% Offset" and "Edge Heatmap" to spot hidden seams right away — then tap 1-Click Fix Seams and watch your Seamless Score jump to 95–100!',
+    quickAnswer:
+      'PigTure Perfect Seamless Tile & Texture Checker lets you test and repair repeating patterns, wallpapers, fabric prints, and 3D game textures 100% privately inside your browser with zero uploads. Pan and zoom across 2×2 to 4×4 previews in Standard Grid, Half-Drop, Half-Brick, or 2×2 Mirror mode, inspect borders with an exact 50% toroidal wrap, check your quantitative 0–100 Seamless Continuity Score and edge mismatch heatmap, and fix seams deterministically with Hermite Cross-Fade Overlap, Lighting Equalizer, Center-Seam Texture Heal (Telea / Patch), or 2×2 Mirror Tile before downloading a PNG/WebP tile or full wallpaper.',
+    howToSteps: [
+      {
+        name: 'Try the sample tile or drop your texture',
+        text: 'Start right away with the built-in non-seamless textured tile (with uneven lighting and visible edges) or click Upload Texture to test your own photo, fabric scan, or game material.',
+      },
+      {
+        name: 'Inspect seams in repeating & 50% offset view',
+        text: 'Switch between Grid, Half-Drop, Half-Brick, and Mirror layouts, drag to pan and zoom, and toggle 50% Offset, Seam Lines, and Edge Heatmap to pinpoint exactly where borders jump.',
+      },
+      {
+        name: 'Fix seams in 1 click (or tune each repair)',
+        text: 'Click 1-Click Fix Seams to flatten uneven shadows and smoothly cross-fade opposite edges, or use Smooth Edge Blend (Hermite), Lighting Equalizer, Center-Seam Texture Heal, or 2×2 Mirror Tile.',
+      },
+      {
+        name: 'Export your clean tile or full wallpaper',
+        text: 'Watch your Seamless Score jump toward 95–100, then download the Single Tile or a repeating Full Wallpaper (2×2, 3×3, 4×4, or HD 1920×1080) as lossless PNG or compact WebP.',
+      },
+    ],
+    specs: [
+      {
+        label: 'Live Repeat & Inspection',
+        value: 'Interactive Pan/Zoom Canvas • Standard Grid, Half-Drop, Half-Brick & Mirror • 2×2 / 3×3 / 4×4 • Exact 50% Toroidal Offset • Seam Lines & Border Mismatch Heatmap',
+      },
+      {
+        label: 'Quantitative Seam Score',
+        value: '0–100 Seamless Continuity Score measuring RGB L2 jumps + 1st-derivative gradient discontinuities across Left↔Right and Top↔Bottom edges',
+      },
+      {
+        label: '4 Deterministic Seam Repairs',
+        value: 'Hermite Cross-Fade Overlap (5–30%), Lighting Equalizer (2-pass separable box filter), Center-Seam Texture Heal (Telea / Patch Exemplar), and 2×2 Mirror Tile',
+      },
+      { label: 'Export & Privacy', value: 'Single Tile or Full Wallpaper (PNG / WebP) — 100% private in your browser with zero uploads' },
+    ],
+    faqs: [
+      {
+        question: 'How does the 50% Offset check help find hidden texture seams?',
+        answer:
+          'Wrapping your tile by 50% horizontally and vertically moves all four outer edges right into the center cross of the image. Any brightness mismatch or broken pattern that used to hide on the borders jumps straight into view so you can see and fix it immediately.',
+      },
+      {
+        question: 'What is the best fix for a photo of wood, stone, or fabric with uneven lighting?',
+        answer:
+          'Click "1-Click Fix Seams (Lighting + Blend)"! It first runs the Lighting Equalizer to flatten bright-to-dark shadow ramps while keeping crisp surface grain, then blends opposite strips with a smooth Hermite Cross-Fade so your tile loops cleanly.',
+      },
+      {
+        question: 'Are my game textures or fabric designs uploaded to any server?',
+        answer:
+          'Never! Every preview, seam score calculation, repair algorithm, and PNG/WebP export runs 100% locally inside your browser tab.',
+      },
+    ],
+    relatedSlugs: ['brushes-vectors', 'slice-export', 'resize', 'studio'],
+    samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'dataset-prep',
+    name: 'AI Dataset & LoRA Prep Studio (Crop, Bucket & Captions)',
+    shortName: 'Dataset & LoRA Prep',
+    category: 'Resize, Crop & Convert',
+    badge: 'Buckets + Captions',
+    accentColor: '#A78BFA',
+    pigVariant: 'dataset-prep',
+    title: 'Free AI Dataset & LoRA Prep Studio Online — Aspect Buckets, Focal Crop & .txt Captions (100% Private)',
+    description:
+      'Prepare clean, training-ready image datasets for SDXL, Flux, SD 1.5, and Kohya LoRA 100% locally in your browser! Auto-assign divisible-by-64 aspect buckets, drag focal-point crops, edit paired .txt captions & trigger words, catch low-res or near-duplicate pics, and download a tidy ZIP with metadata.jsonl.',
+    tagline:
+      'Auto-bucket photos for SDXL, Flux & SD 1.5 (÷64 or ÷32), drag focal-point crops, edit paired .txt captions & tag chips, check QA warnings, and export a ready-to-train ZIP.',
+    comicTip:
+      'Oink! Drag the pink bullseye on any photo to keep faces or subjects centered inside its aspect bucket, add your trigger word to all captions in 1 click, and grab a clean ZIP!',
+    quickAnswer:
+      'PigTure Perfect Dataset & LoRA Prep Studio is a 100% local crop, bucketing, caption-editing, and dataset packaging studio that runs right inside your browser with zero uploads. Drop a folder of images and matching .txt caption files, auto-sort every picture into Kohya/SDXL/Flux/SD 1.5 aspect-ratio buckets (divisible by 64 or 32, or Uniform Square), interactively drag each image’s focal point and zoom, edit comma tags with chips, bulk prepend/append trigger words or find-and-replace across all captions, spot low-resolution upscales (>1.25×) and 64-bit dHash near-duplicates, and download sequential PNG/JPG/WebP + .txt pairs with HuggingFace metadata.jsonl in one ZIP.',
+    howToSteps: [
+      {
+        name: 'Explore the 3-image sample or drop your batch',
+        text: 'Try the built-in 3-image sample mini-dataset immediately, or click Add Images + .txt Captions to drop photos alongside matching .txt sidecar files (automatically paired by filename).',
+      },
+      {
+        name: 'Pick your training bucket preset',
+        text: 'Choose SDXL / Flux (1024px), Mid-Res (768px), SD 1.5 (512px), or Uniform Square with ÷64 or ÷32 divisibility to minimize aspect distortion automatically.',
+      },
+      {
+        name: 'Frame focal points & polish captions',
+        text: 'Click any image to drag its pink focal-point bullseye and adjust zoom, edit comma tags as clickable chips, and use the bulk Trigger Word and Find & Replace bar to update every caption at once.',
+      },
+      {
+        name: 'Check QA notices & download your dataset ZIP',
+        text: 'Review automatic Low-Res (>1.25× upscale) and near-duplicate (64-bit dHash) alerts, then click Download Dataset ZIP for clean Lanczos-3 images (0001.png + 0001.txt) plus HuggingFace metadata.jsonl.',
+      },
+    ],
+    specs: [
+      {
+        label: 'Aspect-Ratio Buckets',
+        value: 'Kohya / SDXL / Flux (1024px), 768px, SD 1.5 (512px) & Uniform Square • Strict ÷64 or ÷32 sides minimizing aspect distortion',
+      },
+      {
+        label: 'Focal Crop & Resampling',
+        value: 'Interactive drag focal point (cx, cy) & zoom with strict edge clamping + crisp Lanczos-3 resampling',
+      },
+      {
+        label: 'Caption & QA Suite',
+        value: 'Paired .txt import/export, clickable tag chips, bulk trigger-word prepend/append, find & replace, tag dedupe, >1.25× low-res warning & 64-bit dHash near-duplicate detector',
+      },
+      {
+        label: 'Dataset Packaging',
+        value: 'Sequential 0001.png/jpg/webp + 0001.txt pairs + HuggingFace metadata.jsonl + bucket_summary.json in 1 local ZIP',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Does this tool use cloud AI to auto-caption my dataset?',
+        answer:
+          'No — and we’re upfront about that! Dataset & LoRA Prep Studio is a fast, 100% private local framing, aspect-bucketing, caption-editing, QA-checking, and ZIP packaging studio. Your private reference photos and captions never leave your device.',
+      },
+      {
+        question: 'How do matching .txt caption files pair with my images?',
+        answer:
+          'Select or drag your images and .txt files together (or drop .txt files afterward). Any file with the same base name — like portrait_01.jpg and portrait_01.txt — pairs up automatically so you can edit tags as chips and export clean numbered pairs.',
+      },
+      {
+        question: 'What is the difference between paired .txt files and metadata.jsonl?',
+        answer:
+          'Trainers like Kohya_ss and OneTrainer read matching 0001.png + 0001.txt sidecar files, while HuggingFace Diffusers / ImageFolder scripts read metadata.jsonl. By default, PigTure includes both inside your ZIP so you are ready for either workflow.',
+      },
+    ],
+    relatedSlugs: ['crop-rotate', 'resize', 'convert', 'slice-export'],
+    samplePreset: 'barn-portrait',
   },
 ];
 

@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { DatasetPrepTool } from '@/components/tools/DatasetPrepTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('dataset-prep');
+---
+
+<ToolPageLayout tool={tool}>
+  <DatasetPrepTool client:load />
+</ToolPageLayout>

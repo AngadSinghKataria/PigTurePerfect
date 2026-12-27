@@ -401,5 +401,38 @@ function renderVariantProps(variant: PigVariant) {
           <line x1="164" y1="145" x2="172" y2="146" stroke="#3B1F16" strokeWidth="2.5" strokeLinecap="round" />
         </g>
       );
+
+    case 'seamless-tile':
+      return (
+        <g>
+          {/* Checkered Tiler Bandana */}
+          <path d="M56 58 Q100 34 144 58 L138 69 Q100 52 62 69 Z" fill="#57CC99" stroke="#3B1F16" strokeWidth="3" strokeLinejoin="round" />
+          <rect x="78" y="49" width="11" height="10" fill="#FFF9F2" stroke="#3B1F16" strokeWidth="1.8" />
+          <rect x="100" y="48" width="11" height="10" fill="#FFD23F" stroke="#3B1F16" strokeWidth="1.8" />
+          <rect x="122" y="51" width="10" height="9" fill="#FFF9F2" stroke="#3B1F16" strokeWidth="1.8" />
+          {/* Interlocking Seamless Puzzle Tile */}
+          <rect x="140" y="116" width="38" height="38" rx="6" fill="#FFD23F" stroke="#3B1F16" strokeWidth="3" />
+          <circle cx="159" cy="116" r="6" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <circle cx="178" cy="135" r="6" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <rect x="148" y="124" width="10" height="10" fill="#57CC99" stroke="#3B1F16" strokeWidth="2" />
+          <rect x="160" y="136" width="10" height="10" fill="#FF5470" stroke="#3B1F16" strokeWidth="2" />
+        </g>
+      );
+
+    case 'dataset-prep':
+      return (
+        <g>
+          {/* Scholar Mortarboard Cap */}
+          <polygon points="100,18 148,38 100,56 52,38" fill="#3B1F16" stroke="#3B1F16" strokeWidth="3" strokeLinejoin="round" />
+          <rect x="72" y="44" width="56" height="12" rx="4" fill="#A78BFA" stroke="#3B1F16" strokeWidth="3" />
+          <line x1="146" y1="38" x2="154" y2="62" stroke="#FFD23F" strokeWidth="3.5" strokeLinecap="round" />
+          <circle cx="154" cy="64" r="4.5" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2" />
+          {/* Stacked Labeled Dataset Cards */}
+          <rect x="136" y="116" width="38" height="32" rx="5" transform="rotate(8 155 132)" fill="#E0F2FE" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="142" y="124" width="38" height="32" rx="5" fill="#FFF9F2" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="148" y="130" width="26" height="12" rx="2" fill="#A78BFA" stroke="#3B1F16" strokeWidth="2" />
+          <line x1="149" y1="149" x2="173" y2="149" stroke="#3B1F16" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
   }
 }
