@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { StudioEditor } from '@/components/tools/StudioEditor';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('studio');
+---
+
+<ToolPageLayout tool={tool}>
+  <StudioEditor client:load />
+</ToolPageLayout>

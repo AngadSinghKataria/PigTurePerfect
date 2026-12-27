@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { ColorCameraRawTool } from '@/components/tools/ColorCameraRawTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('color-camera-raw');
+---
+
+<ToolPageLayout tool={tool}>
+  <ColorCameraRawTool client:load />
+</ToolPageLayout>

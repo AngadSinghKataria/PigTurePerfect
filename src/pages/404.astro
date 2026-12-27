@@ -1,0 +1,44 @@
+---
+import BaseHead from '@/components/layout/BaseHead.astro';
+import SiteHeader from '@/components/layout/SiteHeader.astro';
+import SiteFooter from '@/components/layout/SiteFooter.astro';
+import { PigMascot } from '@/components/pigs/PigMascot';
+import { withBase } from '@/lib/paths';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <BaseHead
+      title="404 — Oink! Page Not Found | PigTure Perfect"
+      description="This page wandered out of the barn! Head back to PigTure Perfect’s 16 free 100% local image editing tools."
+      canonicalPath="404.html"
+    />
+  </head>
+  <body>
+    <SiteHeader />
+    <main class="mx-auto flex max-w-3xl flex-col items-center justify-center px-4 py-16 text-center">
+      <div class="comic-card bg-[#FFF0F6] p-8 sm:p-12">
+        <div class="flex justify-center">
+          <PigMascot variant="remove-watermark" size={170} />
+        </div>
+        <span class="comic-sticker mt-4 bg-[#FFD23F] text-sm">404 • Lost Piglet!</span>
+        <h1 class="mt-4 font-display text-3xl font-extrabold text-[#3B1F16] sm:text-5xl">
+          Oink! That Page Wandered Off!
+        </h1>
+        <p class="mt-3 text-sm font-bold text-[#5C3629] sm:text-base">
+          Even our detective pig couldn’t spot that URL. Jump right back to the PigTure Hub or open PigTure Studio!
+        </p>
+        <div class="mt-6 flex flex-wrap justify-center gap-3">
+          <a href={withBase('/')} class="comic-btn comic-btn-primary text-sm">
+            Back to Home Hub
+          </a>
+          <a href={withBase('studio/')} class="comic-btn comic-btn-yellow text-sm">
+            Open PigTure Studio
+          </a>
+        </div>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>

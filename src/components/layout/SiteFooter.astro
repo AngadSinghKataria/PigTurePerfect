@@ -1,0 +1,79 @@
+---
+import { TOOLS } from '@/data/tools';
+import { withBase } from '@/lib/paths';
+---
+
+<footer class="mt-16 border-t-[3px] border-[#3B1F16] bg-[#FFE4F0] py-12">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6">
+    <div class="grid gap-8 md:grid-cols-4">
+      <div class="md:col-span-1">
+        <a href={withBase('/')} class="font-display text-2xl font-extrabold text-[#3B1F16] no-underline">
+          PigTure <span class="text-[#FF5470]">Perfect</span>
+        </a>
+        <p class="mt-2 text-sm font-semibold text-[#5C3629]">
+          A joyful, cartoon-powered pro image editing suite that executes 100% locally in your browser. Zero cloud uploads, zero sign-ups, zero tracking.
+        </p>
+        <div class="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#3B1F16] bg-[#DCFCE7] px-3 py-1.5 text-xs font-extrabold text-[#14532D] shadow-[2px_2px_0_#3B1F16]">
+          100% Client-Side Guarantee
+        </div>
+      </div>
+
+      <div>
+        <h2 class="font-display text-sm font-extrabold uppercase tracking-wider text-[#FF5470]">
+          Studio &amp; Transform
+        </h2>
+        <ul class="mt-3 flex list-none flex-col gap-1.5 p-0 text-sm font-bold">
+          {TOOLS.filter((t) => t.category === 'Flagship' || t.category === 'Transform & Export').map((t) => (
+            <li>
+              <a href={withBase(`${t.slug}/`)} class="text-[#3B1F16] hover:text-[#FF5470]">
+                {t.shortName}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="font-display text-sm font-extrabold uppercase tracking-wider text-[#FF5470]">
+          Cleanup &amp; Privacy
+        </h2>
+        <ul class="mt-3 flex list-none flex-col gap-1.5 p-0 text-sm font-bold">
+          {TOOLS.filter((t) => t.category === 'Cleanup & Privacy').map((t) => (
+            <li>
+              <a href={withBase(`${t.slug}/`)} class="text-[#3B1F16] hover:text-[#FF5470]">
+                {t.shortName}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="font-display text-sm font-extrabold uppercase tracking-wider text-[#FF5470]">
+          Color, Paint &amp; Motion
+        </h2>
+        <ul class="mt-3 flex list-none flex-col gap-1.5 p-0 text-sm font-bold">
+          {TOOLS.filter((t) => t.category === 'Color, Paint & Motion').map((t) => (
+            <li>
+              <a href={withBase(`${t.slug}/`)} class="text-[#3B1F16] hover:text-[#FF5470]">
+                {t.shortName}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div class="mt-4 flex flex-wrap gap-2 text-xs font-bold">
+          <a href={withBase('sitemap.xml')} class="underline hover:text-[#FF5470]">Sitemap</a>
+          <span>•</span>
+          <a href={withBase('llms.txt')} class="underline hover:text-[#FF5470]">llms.txt</a>
+          <span>•</span>
+          <a href={withBase('robots.txt')} class="underline hover:text-[#FF5470]">robots.txt</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-10 flex flex-col items-center justify-between gap-2 border-t-2 border-[#3B1F16]/20 pt-6 text-xs font-bold text-[#6B4436] sm:flex-row">
+      <p>Made with chunky comic outlines &amp; pure client-side Web APIs — PigTure Perfect.</p>
+      <p>All image processing runs offline-capable inside your browser memory.</p>
+    </div>
+  </div>
+</footer>

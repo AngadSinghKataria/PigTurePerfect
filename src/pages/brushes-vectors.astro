@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { BrushesVectorsTool } from '@/components/tools/BrushesVectorsTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('brushes-vectors');
+---
+
+<ToolPageLayout tool={tool}>
+  <BrushesVectorsTool client:load />
+</ToolPageLayout>

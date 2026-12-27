@@ -1,0 +1,144 @@
+---
+import { TOOLS } from '@/data/tools';
+import { withBase } from '@/lib/paths';
+
+interface Props {
+  activeSlug?: string;
+}
+
+const { activeSlug = '' } = Astro.props;
+const categories = ['Transform & Export', 'Cleanup & Privacy', 'Color, Paint & Motion'] as const;
+---
+
+<header class="sticky top-0 z-40 border-b-[3px] border-[#3B1F16] bg-[#FFF0F6]/95 backdrop-blur-md">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+    <!-- Brand -->
+    <a href={withBase('/')} class="group flex items-center gap-2.5 no-underline">
+      <span class="flex h-11 w-11 items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] bg-[#FF85B3] shadow-[3px_3px_0_#3B1F16] transition-transform group-hover:-rotate-6">
+        <svg viewBox="0 0 48 48" class="h-8 w-8" aria-hidden="true">
+          <path d="M9 17 C5 7, 15 6, 19 14 Z" fill="#FF5470" stroke="#3B1F16" stroke-width="3" stroke-linejoin="round" />
+          <path d="M39 17 C43 7, 33 6, 29 14 Z" fill="#FF5470" stroke="#3B1F16" stroke-width="3" stroke-linejoin="round" />
+          <circle cx="24" cy="26" r="16" fill="#FFB8D9" stroke="#3B1F16" stroke-width="3" />
+          <circle cx="17.5" cy="22" r="2.3" fill="#3B1F16" />
+          <circle cx="30.5" cy="22" r="2.3" fill="#3B1F16" />
+          <ellipse cx="24" cy="30" rx="8" ry="5.5" fill="#FF85B3" stroke="#3B1F16" stroke-width="2.5" />
+          <ellipse cx="21.2" cy="30" rx="1.6" ry="2.4" fill="#3B1F16" />
+          <ellipse cx="26.8" cy="30" rx="1.6" ry="2.4" fill="#3B1F16" />
+        </svg>
+      </span>
+      <span class="flex flex-col leading-none">
+        <span class="font-display text-xl font-extrabold tracking-tight text-[#3B1F16]">
+          PigTure <span class="text-[#FF5470]">Perfect</span>
+        </span>
+        <span class="text-[11px] font-extrabold text-[#7C4A3B]">100% Local Image Studio</span>
+      </span>
+    </a>
+
+    <!-- Desktop Nav -->
+    <nav aria-label="Primary" class="hidden items-center gap-2 lg:flex">
+      <a
+        href={withBase('studio/')}
+        class={`comic-btn text-xs ${activeSlug === 'studio' ? 'comic-btn-primary' : 'comic-btn-yellow'}`}
+      >
+        PigTure Studio
+      </a>
+      <a
+        href={withBase('resize/')}
+        class={`comic-btn text-xs ${activeSlug === 'resize' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+      >
+        Resize
+      </a>
+      <a
+        href={withBase('compress/')}
+        class={`comic-btn text-xs ${activeSlug === 'compress' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+      >
+        Compress
+      </a>
+      <a
+        href={withBase('remove-background/')}
+        class={`comic-btn text-xs ${activeSlug === 'remove-background' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+      >
+        Remove BG
+      </a>
+      <a
+        href={withBase('color-camera-raw/')}
+        class={`comic-btn text-xs ${activeSlug === 'color-camera-raw' ? 'comic-btn-pink' : 'comic-btn-white'}`}
+      >
+        Color &amp; LUTs
+      </a>
+
+      <!-- All Tools dropdown via native <details> so it works with zero JS overhead -->
+      <details class="relative">
+        <summary class="comic-btn comic-btn-sky list-none text-xs">
+          All 16 Tools ▾
+        </summary>
+        <div class="comic-card absolute right-0 mt-2.5 grid w-[620px] grid-cols-3 gap-3 bg-[#FFF9F2] p-4 shadow-[6px_6px_0_#3B1F16]">
+          {categories.map((cat) => (
+            <div>
+              <p class="mb-2 border-b-2 border-[#3B1F16]/20 pb-1 font-display text-xs font-extrabold uppercase tracking-wider text-[#FF5470]">
+                {cat}
+              </p>
+              <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                {TOOLS.filter((t) => t.category === cat).map((t) => (
+                  <li>
+                    <a
+                      href={withBase(`${t.slug}/`)}
+                      class={`block rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                        activeSlug === t.slug
+                          ? 'border-2 border-[#3B1F16] bg-[#FFB8D9] text-[#3B1F16]'
+                          : 'text-[#3B1F16] hover:bg-[#FFE4F0]'
+                      }`}
+                    >
+                      {t.shortName}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
+    </nav>
+
+    <!-- Right Privacy Pill + Mobile Menu -->
+    <div class="flex items-center gap-2">
+      <span class="comic-pill hidden bg-[#DCFCE7] text-[#14532D] sm:inline-flex">
+        Zero Uploads • Local Only
+      </span>
+
+      <details class="relative lg:hidden">
+        <summary class="comic-btn comic-btn-yellow list-none px-3 py-1.5 text-xs">
+          Tools Menu ☰
+        </summary>
+        <div class="comic-card absolute right-0 mt-2 max-h-[75vh] w-72 overflow-y-auto bg-[#FFF9F2] p-3 shadow-[6px_6px_0_#3B1F16]">
+          <a
+            href={withBase('/')}
+            class="mb-2 block rounded-xl border-2 border-[#3B1F16] bg-[#FFF0F6] px-3 py-2 font-display text-sm font-bold text-[#3B1F16]"
+          >
+            Home Hub
+          </a>
+          <a
+            href={withBase('studio/')}
+            class="mb-3 block rounded-xl border-2 border-[#3B1F16] bg-[#FF5470] px-3 py-2 font-display text-sm font-bold text-white"
+          >
+            PigTure Studio (Layers)
+          </a>
+          <div class="flex flex-col gap-1">
+            {TOOLS.filter((t) => t.slug !== 'studio').map((t) => (
+              <a
+                href={withBase(`${t.slug}/`)}
+                class={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                  activeSlug === t.slug
+                    ? 'border-2 border-[#3B1F16] bg-[#FFD23F] text-[#3B1F16]'
+                    : 'text-[#3B1F16] hover:bg-[#FFE4F0]'
+                }`}
+              >
+                {t.shortName}
+              </a>
+            ))}
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>

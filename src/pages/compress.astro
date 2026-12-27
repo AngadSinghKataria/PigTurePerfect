@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { CompressTool } from '@/components/tools/CompressTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('compress');
+---
+
+<ToolPageLayout tool={tool}>
+  <CompressTool client:load />
+</ToolPageLayout>

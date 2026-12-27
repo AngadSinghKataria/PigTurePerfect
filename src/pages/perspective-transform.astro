@@ -1,0 +1,11 @@
+---
+import ToolPageLayout from '@/components/layout/ToolPageLayout.astro';
+import { PerspectiveTool } from '@/components/tools/PerspectiveTool';
+import { getToolBySlug } from '@/data/tools';
+
+const tool = getToolBySlug('perspective-transform');
+---
+
+<ToolPageLayout tool={tool}>
+  <PerspectiveTool client:load />
+</ToolPageLayout>
