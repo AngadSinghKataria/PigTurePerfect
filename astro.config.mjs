@@ -15,7 +15,7 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
     optimizeDeps: {
-      exclude: ['@imgly/background-removal'],
+      exclude: ['onnxruntime-web'],
     },
     build: {
       chunkSizeWarningLimit: 1200,

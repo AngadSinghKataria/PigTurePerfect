@@ -34,6 +34,14 @@ import {
 } from '@/lib/engines/formats';
 import { encodeAnimatedGif } from '@/lib/engines/gifVideo';
 import { inspectFontBuffer, textToVectorSvg } from '@/lib/engines/fontInspector';
+import {
+  applyRefinedMask,
+  boxFilterFloat,
+  decontaminateForeground,
+  guidedFilterAlpha,
+  normalizeModelMatte,
+  AI_MODEL_PRESETS,
+} from '@/lib/engines/backgroundRemoval';
 import fs from 'node:fs';
 
 function makeSolidBitmap(w: number, h: number, rgba: [number, number, number, number]): RawBitmap {
@@ -317,3 +325,161 @@ describe('Font Inspector (opentype.js)', () => {
     expect(svg).toContain('<path d="M');
   });
 });
+
+describe('Studio Background Removal Matting (Color Guided Filter & Foreground Decontamination)', () => {
+  it('boxFilterFloat preserves constant fields exactly without border darkening', () => {
+    const w = 32;
+    const h = 24;
+    const src = new Float32Array(w * h).fill(0.75);
+    const out = boxFilterFloat(src, w, h, 5);
+    for (let i = 0; i < out.length; i++) {
+      expect(out[i]).toBeCloseTo(0.75, 5);
+    }
+  });
+
+  it('guidedFilterAlpha locks a blurry neural alpha mask sharply onto true RGB image edges', () => {
+    const w = 64;
+    const h = 32;
+    const data = new Uint8ClampedArray(w * h * 4);
+    const blurryMask = new Float32Array(w * h);
+
+    // Sharp vertical RGB edge at x = 32: bright warm foreground on left, dark blue background on right
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        if (x < 32) {
+          data[p] = 235;
+          data[p + 1] = 190;
+          data[p + 2] = 150;
+        } else {
+          data[p] = 20;
+          data[p + 1] = 45;
+          data[p + 2] = 90;
+        }
+        data[p + 3] = 255;
+
+        // Coarse blurry neural mask transitioning over 12px around x = 32
+        const t = (38 - x) / 12;
+        blurryMask[idx] = Math.max(0, Math.min(1, t));
+      }
+    }
+
+    const src: RawBitmap = { width: w, height: h, data };
+    const refined = guidedFilterAlpha(src, blurryMask, { radius: 6, eps: 1e-4 });
+
+    // Guided filter must dramatically sharpen the boundary onto x = 31 (fg) vs x = 32 (bg)
+    const row = 16 * w;
+    const rawDrop = blurryMask[row + 31] - blurryMask[row + 32];
+    const guidedDrop = refined[row + 31] - refined[row + 32];
+    expect(guidedDrop).toBeGreaterThan(rawDrop * 3);
+    expect(refined[row + 30]).toBeGreaterThan(blurryMask[row + 30] + 0.12);
+    expect(refined[row + 30]).toBeGreaterThan(0.78);
+    expect(refined[row + 33]).toBeLessThan(blurryMask[row + 33] - 0.15);
+    expect(refined[row + 33]).toBeLessThan(0.28);
+
+    // Deep interior foreground and deep exterior background remain intact
+    expect(refined[row + 4]).toBeCloseTo(1, 3);
+    expect(refined[row + 59]).toBeCloseTo(0, 3);
+  });
+
+  it('decontaminateForeground removes background bleed color from semi-transparent edge & hair pixels', () => {
+    const w = 80;
+    const h = 32;
+    const data = new Uint8ClampedArray(w * h * 4);
+    const alpha = new Uint8Array(w * h);
+
+    // Left (x < 34): solid crimson foreground (220, 40, 40)
+    // Transition band (34 <= x < 44, 10px wide!): semi-transparent alpha = 0.5 mixed with bright green bg (30, 230, 50)
+    // Right (x >= 44): solid bright green background (30, 230, 50)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        if (x < 34) {
+          data[p] = 220;
+          data[p + 1] = 40;
+          data[p + 2] = 40;
+          alpha[idx] = 255;
+        } else if (x < 44) {
+          // Physical alpha compositing C = 0.5 * F + 0.5 * B = (125, 135, 45) -> heavy green halo!
+          data[p] = 125;
+          data[p + 1] = 135;
+          data[p + 2] = 45;
+          alpha[idx] = 128;
+        } else {
+          data[p] = 30;
+          data[p + 1] = 230;
+          data[p + 2] = 50;
+          alpha[idx] = 0;
+        }
+        data[p + 3] = 255;
+      }
+    }
+
+    const src: RawBitmap = { width: w, height: h, data };
+    const clean = decontaminateForeground(src, alpha, 1.0);
+
+    // Check middle of the 10px transition band (x = 38 — well beyond any naive 2px window!)
+    const midP = (16 * w + 38) * 4;
+    // Red foreground channel recovered close to 220, green bleed dropped from 135 down near 40
+    expect(clean[midP]).toBeGreaterThan(195);
+    expect(clean[midP + 1]).toBeLessThan(60);
+
+    // Deep interior solid foreground pixel remains completely untouched
+    const solidP = (16 * w + 10) * 4;
+    expect(clean[solidP]).toBe(220);
+    expect(clean[solidP + 1]).toBe(40);
+    expect(clean[solidP + 2]).toBe(40);
+  });
+
+  it('applyRefinedMask supports guidedRefine, contract/expand shift, feather, and decontamination end-to-end', () => {
+    const w = 48;
+    const h = 48;
+    const data = new Uint8ClampedArray(w * h * 4);
+    const mask = new Uint8Array(w * h);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        const inside = x >= 12 && x < 36 && y >= 12 && y < 36;
+        data[p] = inside ? 240 : 20;
+        data[p + 1] = inside ? 80 : 220;
+        data[p + 2] = inside ? 90 : 240;
+        data[p + 3] = 255;
+        mask[idx] = inside ? 255 : 0;
+      }
+    }
+
+    const src: RawBitmap = { width: w, height: h, data };
+    const contracted = applyRefinedMask(src, mask, { contractPx: 2, featherPx: 0, decontaminate: 85 });
+    const expanded = applyRefinedMask(src, mask, { contractPx: -2, featherPx: 0, decontaminate: 85 });
+    const feathered = applyRefinedMask(src, mask, { contractPx: 0, featherPx: 2, decontaminate: 85 });
+
+    // Border pixel at x=12, y=24: eroded to 0 when contracted, kept 255 when expanded, soft when feathered
+    const borderA = (24 * w + 12) * 4 + 3;
+    expect(contracted.data[borderA]).toBe(0);
+    expect(expanded.data[borderA]).toBe(255);
+    expect(feathered.data[borderA]).toBeGreaterThan(20);
+    expect(feathered.data[borderA]).toBeLessThan(235);
+  });
+
+  it('normalizeModelMatte stretches real subject mattes cleanly and safely clamps empty masks', () => {
+    const real = new Float32Array([0.02, 0.15, 0.5, 0.92]);
+    const stretched = normalizeModelMatte(real);
+    expect(stretched[0]).toBeCloseTo(0, 4);
+    expect(stretched[3]).toBeCloseTo(1, 4);
+    expect(stretched[2]).toBeGreaterThan(0.45);
+
+    const flatNoise = new Float32Array([-0.02, 0.01, 0.04, 0.05]);
+    const clamped = normalizeModelMatte(flatNoise);
+    expect(clamped[0]).toBe(0);
+    expect(clamped[3]).toBeCloseTo(0.05, 4);
+
+    // Ensure studio and fast presets are both properly configured
+    expect(AI_MODEL_PRESETS.studio.modelUrl).toContain('RMBG-1.4');
+    expect(AI_MODEL_PRESETS.fast.modelUrl).toContain('ormbg-ONNX');
+  });
+});
+
