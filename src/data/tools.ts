@@ -21,7 +21,9 @@ export type PigVariant =
   | 'id-exam-photo'
   | 'marketplace-checker'
   | 'seamless-tile'
-  | 'dataset-prep';
+  | 'dataset-prep'
+  | 'metadata-scrubber'
+  | 'document-scanner';
 
 export type ToolCategory =
   | 'Flagship'
@@ -294,7 +296,7 @@ export const TOOLS: ToolMeta[] = [
           'Flatten Document straightens something that was photographed at an angle so it looks flat and head-on. 3D Tilt does the opposite — it takes a flat photo and bends it into whatever 3D shape you drag the corners into.',
       },
     ],
-    relatedSlugs: ['crop-rotate', 'studio', 'resize', 'convert'],
+    relatedSlugs: ['document-scanner', 'crop-rotate', 'studio', 'resize'],
     samplePreset: 'tilted-document',
   },
   {
@@ -1337,6 +1339,152 @@ export const TOOLS: ToolMeta[] = [
     ],
     relatedSlugs: ['crop-rotate', 'resize', 'convert', 'slice-export'],
     samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'metadata-scrubber',
+    name: 'Peek & Wipe Hidden Photo Info (EXIF & GPS Scrubber)',
+    shortName: 'Wipe Hidden Info',
+    category: 'Cut Out, Erase & Privacy',
+    badge: 'Lossless EXIF Wipe',
+    accentColor: '#57CC99',
+    pigVariant: 'metadata-scrubber',
+    title: 'Free EXIF & GPS Metadata Remover Online — Wipe Hidden Photo Location & Camera Info (100% Private)',
+    description:
+      'Peek inside your photos to see hidden GPS coordinates, phone/camera models, timestamps, and secret comments — then wipe them 100% losslessly in 1 click for JPEG, PNG, and WebP right in your browser with zero uploads.',
+    tagline:
+      'See if your photo is secretly sharing your GPS location, phone model, or hidden notes — and wipe every trace 100% losslessly without re-encoding pixels.',
+    comicTip:
+      'Oink! Before posting pics online or selling stuff, drop them here — I’ll sniff out hidden GPS pins and scrub them away without losing a single pixel of quality!',
+    quickAnswer:
+      'PigTure Perfect Wipe Hidden Info (Local EXIF & Metadata Scrubber) inspects and losslessly strips hidden metadata from JPEG, PNG, and WebP photos 100% privately inside your browser with zero uploads. It reads exact GPS latitude/longitude (converting EXIF DMS rationals to decimal), camera/phone make & model, lens details, timestamps, XMP XML packets, Photoshop/IPTC fields, JPEG COM comments, PNG tEXt/iTXt/zTXt/eXIf/tIME chunks, WebP EXIF/XMP chunks, and hidden trailing bytes — then strips them byte-for-byte without re-compressing your image (with an automatic upright-bake option if a rotated EXIF Orientation tag is detected) and runs a post-scrub re-parse check confirming 0 hidden privacy tags remain.',
+    howToSteps: [
+      {
+        name: 'Drop one photo or a whole batch (or try the GPS sample)',
+        text: 'Pick JPEG, PNG, or WebP images from your device, or click "Try Sample Photo with Hidden GPS" to see real hidden metadata right away.',
+      },
+      {
+        name: 'Check the privacy alert cards',
+        text: 'See at a glance if your photo contains exact GPS coordinates, camera/phone details, date & time taken, hidden comments, or extra trailing bytes.',
+      },
+      {
+        name: 'Pick optional color & rotation settings',
+        text: 'Keep Color Profile (ICC) checked so colors stay true on every screen, and leave Fix Rotated Phone Photo checked if a sideways EXIF rotation tag is spotted.',
+      },
+      {
+        name: 'Wipe in 1 click & download verified clean pics',
+        text: 'Hit Wipe All Hidden Info — PigTure re-checks every byte to verify 0 privacy tags remain, then lets you download one clean photo or a batch ZIP.',
+      },
+    ],
+    specs: [
+      {
+        label: 'JPEG Lossless Scrubber',
+        value: 'Parses & strips APP1 EXIF/GPS/XMP, APP13 IPTC/Photoshop, COM comments, extra APP segments & post-EOI trailing bytes while keeping compressed image scan bytes untouched',
+      },
+      {
+        label: 'PNG & WebP Lossless Scrubbing',
+        value: 'PNG strips tEXt/iTXt/zTXt/eXIf/tIME with IEEE CRC-32 validation; WebP strips EXIF/XMP chunks and updates RIFF byte size & VP8X feature flags cleanly',
+      },
+      {
+        label: 'Smart Safeguards',
+        value: 'Detects EXIF Orientation ≠ 1 (optional upright-bake), optional keep ICC color profile (APP2/iCCP/ICCP), plus automatic post-scrub re-parse verification',
+      },
+      {
+        label: 'Privacy & Batch Export',
+        value: '100% private binary parser on your device (<5 ms/photo, zero uploads) + 1-click JSZip batch download',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Does wiping EXIF and GPS info lower my photo quality?',
+        answer:
+          'No! Unless a phone photo needs its sideways EXIF rotation tag baked upright, PigTure removes only the hidden metadata blocks and copies your original JPEG, PNG, or WebP picture bytes untouched — 100% lossless with zero quality loss.',
+      },
+      {
+        question: 'What hidden information can hide inside a normal photo?',
+        answer:
+          'Phones and cameras often tuck exact GPS coordinates (latitude, longitude, altitude), device brand & model, lens info, camera serial numbers, exact date/time taken, editing software history (XMP/IPTC), hidden text notes, and even trailing bytes appended after the image end.',
+      },
+      {
+        question: 'How do I know the hidden info is really gone?',
+        answer:
+          'Right after scrubbing, PigTure automatically re-parses the brand-new cleaned file from scratch and displays a green "Verified 0 Hidden Privacy Tags Left" confirmation along with the exact number of bytes removed.',
+      },
+    ],
+    relatedSlugs: ['blur-faces', 'compress', 'document-scanner', 'convert'],
+    samplePreset: 'barn-portrait',
+  },
+  {
+    slug: 'document-scanner',
+    name: 'Whiteboard & Receipt Scanner (Flatten & Clean Shadows)',
+    shortName: 'Whiteboard & Receipt Scan',
+    category: 'Resize, Crop & Convert',
+    badge: '3× Loupe + Multi-PDF',
+    accentColor: '#FFD23F',
+    pigVariant: 'document-scanner',
+    title: 'Free Online Whiteboard & Receipt Scanner — Flatten Skewed Photos, Remove Shadows & Export Multi-Page PDF',
+    description:
+      'Turn crooked phone photos of whiteboards, receipts, class notes, and handouts into crisp, flat scans right in your browser! Includes a 3× zoom corner loupe, 1-click auto-find corners, glare/shadow removal, B&W receipt mode, and multi-page PDF export.',
+    tagline:
+      'Flatten crooked whiteboards, receipts, and homework with a 3× corner zoom loupe, wipe away ugly shadows while keeping colorful markers vivid, and save a multi-page PDF.',
+    comicTip:
+      'Oink! Drag any yellow corner pin to pop open the 3× Zoom Magnifier Loupe — then switch to Whiteboard Clean or Crisp Receipt B&W and stack pages into one tidy PDF!',
+    quickAnswer:
+      'PigTure Perfect Whiteboard & Receipt Scanner transforms angled phone photos of whiteboards, receipts, worksheets, and book pages into flat, shadow-free scans 100% privately inside your browser with zero uploads. Click Auto-Find Corners or fine-tune the 4 pins with a floating 3× Zoom Magnifier Loupe, pick Auto true-aspect sizing or paper presets (A4, US Letter, Long Receipt, Whiteboard 16:9, Business Card), clean lighting with 4 modes (Whiteboard Clean illumination division that keeps colored markers vivid, Crisp Receipt B&W via integral-image Bradley adaptive thresholding, Magic Color, or Original), and stack multiple scans into one combined multi-page PDF.',
+    howToSteps: [
+      {
+        name: 'Drop a crooked whiteboard or receipt photo (or try a sample)',
+        text: 'Upload any angled photo from your phone or click Try Whiteboard Sample or Try Receipt Sample to test instantly.',
+      },
+      {
+        name: 'Line up the 4 corners with the 3× Zoom Loupe',
+        text: 'Tap Auto-Find Corners for a quick head start, then drag the TL, TR, BR, and BL pins — a floating 3× Zoom Magnifier Loupe appears so you can place corners with pinpoint accuracy.',
+      },
+      {
+        name: 'Pick a scan look & page shape',
+        text: 'Choose Whiteboard Clean (erases glare & shadows while keeping dry-erase markers colorful), Crisp Receipt B&W (razor-sharp black text on white), Magic Color, or Original, plus Auto or A4/Letter/Receipt shape.',
+      },
+      {
+        name: 'Save PNG or build a multi-page PDF',
+        text: 'Click Save PNG or Save PDF for a single page, or tap Add Page to PDF to scan several pages, reorder them, and export one combined PDF.',
+      },
+    ],
+    specs: [
+      {
+        label: 'Precision Flattening',
+        value: 'Projective homography deskewing with true quadrilateral aspect estimation + Auto, A4, US Letter, Long Receipt, Whiteboard 16:9 & Business Card presets',
+      },
+      {
+        label: 'Smart Corner Tools',
+        value: 'Floating 3× Zoom Magnifier Loupe while dragging pins + optional 1-click Auto-Find Corners (downscaled border-contrast Otsu & Sobel quad finder)',
+      },
+      {
+        label: '4 Scan Cleanup Engines',
+        value: 'Whiteboard Clean (large-radius box-filter illumination division keeping marker hues vivid), Crisp Receipt B&W (integral-image Bradley local adaptive thresholding), Magic Color & Original Color',
+      },
+      {
+        label: 'Multi-Page Export',
+        value: 'Stack, reorder, and delete scanned pages locally + export PNG, batch ZIP, or combined multi-page PDF (jsPDF) with zero uploads',
+      },
+    ],
+    faqs: [
+      {
+        question: 'How does Whiteboard Clean remove shadows without erasing colored markers?',
+        answer:
+          'Whiteboard Clean estimates the smooth background lighting and glare across the board using a large-radius illumination filter and divides each color channel against it. Gray shadows and yellow room lighting become spotless white while blue, red, green, and black dry-erase markers stay vibrant and legible.',
+      },
+      {
+        question: 'Why does Crisp Receipt B&W work so well on crumpled or shadowed receipts?',
+        answer:
+          'Instead of using one global brightness cutoff that turns shadowed corners completely black, Crisp Receipt B&W uses integral-image Bradley local adaptive thresholding — comparing every pixel against its nearby neighborhood so faint thermal print stays sharp on pure white paper.',
+      },
+      {
+        question: 'Can I scan 5 receipts or whiteboard boards into a single PDF file?',
+        answer:
+          'Yes! After cleaning your first page, click "Add Page to PDF", then click "Load Another Photo" to scan the next page and add it too. Reorder pages anytime with the arrow buttons and hit "Export Combined PDF" to download one multi-page PDF.',
+      },
+    ],
+    relatedSlugs: ['perspective-transform', 'crop-rotate', 'compress', 'metadata-scrubber'],
+    samplePreset: 'tilted-document',
   },
 ];
 

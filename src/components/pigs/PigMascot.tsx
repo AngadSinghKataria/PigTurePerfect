@@ -434,5 +434,44 @@ function renderVariantProps(variant: PigVariant) {
           <line x1="149" y1="149" x2="173" y2="149" stroke="#3B1F16" strokeWidth="2.5" strokeLinecap="round" />
         </g>
       );
+
+    case 'metadata-scrubber':
+      return (
+        <g>
+          {/* Detective Cap with privacy shield badge */}
+          <path d="M58 54 Q100 22 142 54 Z" fill="#57CC99" stroke="#3B1F16" strokeWidth="3.5" strokeLinejoin="round" />
+          <ellipse cx="100" cy="54" rx="46" ry="8" fill="#34D399" stroke="#3B1F16" strokeWidth="3" />
+          {/* Magnifying glass inspecting a crossed-out GPS pin */}
+          <circle cx="44" cy="130" r="18" fill="#E0F2FE" stroke="#3B1F16" strokeWidth="3.5" />
+          <path d="M44 119 C39 119, 36 123, 36 127 C36 133, 44 140, 44 140 C44 140, 52 133, 52 127 C52 123, 49 119, 44 119 Z" fill="#FF5470" stroke="#3B1F16" strokeWidth="2" />
+          <line x1="33" y1="141" x2="55" y2="119" stroke="#3B1F16" strokeWidth="3" strokeLinecap="round" />
+          <line x1="56" y1="143" x2="66" y2="156" stroke="#3B1F16" strokeWidth="5.5" strokeLinecap="round" />
+          {/* Pink bubbly sponge */}
+          <rect x="142" y="124" width="38" height="24" rx="8" transform="rotate(-14 161 136)" fill="#FFD23F" stroke="#3B1F16" strokeWidth="3" />
+          <circle cx="152" cy="133" r="2.2" fill="#D97706" />
+          <circle cx="164" cy="139" r="2.5" fill="#D97706" />
+          <circle cx="172" cy="129" r="2" fill="#D97706" />
+          <circle cx="178" cy="112" r="4.5" fill="#FFFFFF" stroke="#3B1F16" strokeWidth="2" />
+          <circle cx="168" cy="104" r="3" fill="#BAE6FD" stroke="#3B1F16" strokeWidth="1.8" />
+        </g>
+      );
+
+    case 'document-scanner':
+      return (
+        <g>
+          {/* Student headband visor */}
+          <rect x="54" y="54" width="92" height="11" rx="5.5" fill="#38BDF8" stroke="#3B1F16" strokeWidth="3" />
+          <circle cx="100" cy="59.5" r="5" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2" />
+          {/* Crisp white scanned clipboard */}
+          <rect x="138" y="104" width="42" height="54" rx="6" transform="rotate(8 159 131)" fill="#FFFFFF" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="150" y="99" width="18" height="9" rx="3" transform="rotate(8 159 103)" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <line x1="147" y1="120" x2="171" y2="123" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
+          <line x1="145" y1="131" x2="169" y2="134" stroke="#FF5470" strokeWidth="3" strokeLinecap="round" />
+          <line x1="143" y1="142" x2="165" y2="145" stroke="#57CC99" strokeWidth="3" strokeLinecap="round" />
+          {/* Dry-erase marker in left hoof */}
+          <rect x="28" y="126" width="34" height="11" rx="4" transform="rotate(-32 45 131)" fill="#38BDF8" stroke="#3B1F16" strokeWidth="2.8" />
+          <rect x="53" y="114" width="9" height="11" rx="2" transform="rotate(-32 57 119)" fill="#3B1F16" />
+        </g>
+      );
   }
 }
