@@ -56,6 +56,8 @@ export interface CustomFontEntry {
   fullName: string;
   numGlyphs: number;
   font: Font;
+  rawBuffer?: ArrayBuffer;
+  fileName?: string;
 }
 
 const customFontRegistry = new Map<string, CustomFontEntry>();
@@ -89,6 +91,7 @@ export async function registerCustomFontFromBuffer(
   fallbackFileName = 'CustomFont'
 ): Promise<CustomFontEntry> {
   const copyForFace = buffer.slice(0);
+  const copyForArchive = buffer.slice(0);
   const inspected = inspectFontBuffer(buffer, 24);
   const rawFamily =
     inspected.familyName && inspected.familyName !== 'Unknown Family'
@@ -111,6 +114,8 @@ export async function registerCustomFontFromBuffer(
     fullName: inspected.fullName || cleanFamily,
     numGlyphs: inspected.numGlyphs,
     font: inspected.font,
+    rawBuffer: copyForArchive,
+    fileName: fallbackFileName,
   };
   customFontRegistry.set(cleanFamily, entry);
   return entry;

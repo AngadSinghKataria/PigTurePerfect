@@ -85,23 +85,23 @@ export const TOOLS: ToolMeta[] = [
     comicTip:
       'Oink! Think of layers like clear plastic sheets stacked together — move, hide, or tweak anything without ever messing up your original photo!',
     quickAnswer:
-      'PigTure Studio is a free, Photoshop-style photo editor that runs 100% privately inside your web browser — no account, no downloads, and zero server uploads. Create custom canvases up to 4K Ultra HD (3840×2160) or 300 DPI print presets, stack photos, color glow-ups, shapes, text, and pattern fills on separate layers with hardware-accelerated WebGL2 rendering, zoom smoothly from 10% to 3200% with an automatic pixel grid, compare edits with a live Split Before/After curtain and A/B/C Look Snapshots, scrub through your visual undo timeline with automatic crash recovery, press Cmd/Ctrl+K to search any tool in plain English, and save as PNG, JPG, WebP, PDF, TIFF, layered Photoshop PSD, or a reusable .pigture.json project.',
+      'PigTure Studio is a free, Photoshop-style photo editor that runs 100% privately inside your web browser — no account, no downloads, and zero server uploads. Create custom canvases up to 4K Ultra HD (3840×2160) or 300 DPI print presets, stack photos, paint layers, color glow-ups, vector shapes, warped text, and pattern fills on separate layers with hardware-accelerated WebGL2 rendering, save and reopen compact lossless .pig project files locally right on your device (Cmd/Ctrl+S & Cmd/Ctrl+O) with automatic crash recovery, import and export editable multi-layer Photoshop .psd files, and optimize exports to hit an exact Target File Size (KB/MB) with live preview before downloading as PNG, JPG, WebP, PDF, TIFF, PSD, or .pig.',
     howToSteps: [
       {
-        name: 'Pick your canvas size or drop in a pic',
-        text: 'Start right away with the built-in sample, click New Canvas for Social, Print 300 DPI, 1080p, or 4K UHD (3840×2160), or click Add Photo to drop in full-quality pictures.',
+        name: 'Pick your canvas size or drop in a file',
+        text: 'Start right away with the built-in sample, click New Canvas for Social, Print 300 DPI, 1080p, or 4K UHD (3840×2160), or drag-and-drop any photo, layered .psd Photoshop file, or saved .pig project onto the canvas.',
       },
       {
         name: 'Stack text, shapes, masks & glow-ups',
         text: 'Add Text, Shapes, Color Glow-Ups, or Pattern Fills, switch between cozy Simple mode and full Pro mode, or paint on a Hide/Reveal mask without touching your original photo.',
       },
       {
-        name: 'Cut out, crop, straighten, or compare live',
-        text: 'Press Cmd/Ctrl+K anytime to find tools fast, use Magic Cutout (AI), Magic Wand, Lasso, or Crop & Straighten, and drag the live Before/After curtain or A/B/C Look Snapshots.',
+        name: 'Cut out, warp, save locally, or compare live',
+        text: 'Press Cmd/Ctrl+K anytime to find tools fast, press Cmd/Ctrl+S to save your editable .pig project right to your device anytime, and drag the live Before/After curtain or A/B/C Look Snapshots.',
       },
       {
-        name: 'Save your finished pic or layered project',
-        text: 'Download a crisp PNG, JPG, WebP, PDF, or TIFF, grab a real multi-layer Photoshop PSD, or save a .pigture.json project — with automatic browser crash recovery keeping your edits safe.',
+        name: 'Export with live size preview or layered PSD',
+        text: 'Click Export… to preview exact KB/MB file size live, toggle Fit Under File Size (like 200 KB or 1 MB) for PNG/JPG/WebP, or download a real editable multi-layer Photoshop .psd, TIFF, PDF, or compact .pig project.',
       },
     ],
     specs: [
@@ -123,7 +123,11 @@ export const TOOLS: ToolMeta[] = [
         value:
           'Box, Oval, Freehand Lasso, Shape Cutout, Magnet Lasso (edge snapping), Quick Select Brush, Curve Pen, Magic Wand (AA + All Layers), Color Range, Refine Hair & Edges (Guided Filter + Halo Cleanup), Modify Cutout (Expand/Contract/Border/Smooth/Feather/Transform), Saved Channels & AI Magic Cutout',
       },
-      { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, and .pigture.json project files' },
+      {
+        label: 'Local Projects, PSD & Export',
+        value:
+          'Compact lossless .pig local project Save/Open (Cmd/Ctrl+S, Cmd/Ctrl+O + File System Access API & legacy .pigture.json), Editable Layered PSD Import & Export (folders, masks, clipping, text, 27 blend modes), and Pro Export Dialog with Live Target File Size (KB/MB) Optimizer for PNG, JPG, WebP, TIFF & PDF',
+      },
     ],
     faqs: [
       {
@@ -132,14 +136,14 @@ export const TOOLS: ToolMeta[] = [
           'Yes! There is no account, no paywall, and no watermark. Every edit runs right inside your browser tab on your own device, so your photos are never uploaded to any server.',
       },
       {
-        question: 'What does "edit in layers" mean?',
+        question: 'Can I save my layered project locally and keep editing it later?',
         answer:
-          'Each photo, text title, sticker shape, or filter sits on its own separate layer. Because PigTure Studio keeps your full-resolution original pic untouched, you can move, resize, hide, or undo any edit anytime without losing quality.',
+          'Yes! Click Save .pig (or press Cmd/Ctrl+S) to save a compact, 100% lossless .pig project file directly to your device — keeping all layers, folders, paint strokes, masks, styles, adjustments, custom fonts, warps, and guides intact. Reopen it anytime via Open (Cmd/Ctrl+O) or by dropping it onto the canvas!',
       },
       {
-        question: 'Can I save a real Photoshop (PSD) file with all my layers intact?',
+        question: 'Can I open and save real Photoshop (PSD) files with layers intact?',
         answer:
-          'Yes! Click PSD in the top bar to export a real multi-layer .psd file (powered locally by ag-psd) that preserves your layer names, opacity, visibility, and blend styles.',
+          'Yes! You can both open existing .psd files as editable PigTure Studio layers AND export multi-layer .psd files (powered locally by ag-psd) preserving nested folders, layer masks, clipping masks, editable text layers, opacity, visibility, and all 27 blend modes.',
       },
     ],
     relatedSlugs: ['color-camera-raw', 'remove-background', 'perspective-transform', 'slice-export'],

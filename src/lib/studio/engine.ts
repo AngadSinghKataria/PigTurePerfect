@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { bytesToBlob, canvasToBlob, downloadBlob, loadImageFromBlob } from '@/lib/download';
+import { bytesToBlob, canvasToBlob, downloadBlob, formatBytes, loadImageFromBlob } from '@/lib/download';
 import {
+  bitmapToCanvas,
   canvasToBitmap,
+  decodeTiff,
   encodePdfFromDataUrl,
-  encodePsd,
   encodeTiff,
-  type PsdLayerInput,
 } from '@/lib/engines/formats';
 import {
   buildAiSubjectSelection,
@@ -177,6 +177,25 @@ import {
 } from './brush/projectPersistence';
 import { toroidalOffset } from '@/lib/engines/seamlessTile';
 import { compositeDocumentToBitmap } from './compositor/canvas2dCompositor';
+import {
+  detectStudioFileKind,
+  isPigArchiveBytes,
+  packPigArchive,
+  pickLocalPigSaveHandle,
+  pickLocalStudioOpenFile,
+  PIG_ARCHIVE_MIME,
+  unpackPigArchive,
+  writeBlobToLocalHandle,
+  type LocalFileHandle,
+} from './io/pigArchive';
+import { exportStudioDocumentToPsd, importPsdToStudioDocument } from './io/psdIo';
+import {
+  buildExportSlug,
+  buildProExportOutput,
+  type ProExportBuildRequest,
+  type ProExportBuildResult,
+  type ProExportFormat,
+} from './io/targetSizeExport';
 
 export interface SplitViewState {
   enabled: boolean;
@@ -285,6 +304,12 @@ export interface StudioUISnapshot {
   inlineTextEditLayerId: string | null;
   shapeToolPreset: VectorShapePayload['shapeType'];
   customFontFamilies: ReadonlyArray<string>;
+  // Phase 9: Local .pig Project I/O, Editable PSD & Unified Pro Export Modal
+  proExportModalOpen: boolean;
+  proExportInitialFormat: ProExportFormat;
+  linkedFileName: string | null;
+  hasLinkedFileHandle: boolean;
+  ioBusy: boolean;
 }
 
 function deepCloneDoc(doc: StudioDocument): StudioDocument {
@@ -416,6 +441,13 @@ export class StudioEngine {
   private selectedAnchorIndex: number | null = null;
   private inlineTextEditLayerId: string | null = null;
   private shapeToolPreset: VectorShapePayload['shapeType'] = 'rect';
+
+  // Phase 9: Local .pig / PSD I/O & Pro Export Modal state
+  private proExportModalOpen = false;
+  private proExportInitialFormat: ProExportFormat = 'png';
+  private linkedFileHandle: LocalFileHandle | null = null;
+  private linkedFileName: string | null = null;
+  private ioBusy = false;
 
   private listeners = new Set<() => void>();
   private snapshotVersion = 0;
@@ -757,6 +789,11 @@ export class StudioEngine {
       inlineTextEditLayerId: this.inlineTextEditLayerId,
       shapeToolPreset: this.shapeToolPreset,
       customFontFamilies: listCustomFonts().map((f) => f.familyName),
+      proExportModalOpen: this.proExportModalOpen,
+      proExportInitialFormat: this.proExportInitialFormat,
+      linkedFileName: this.linkedFileName,
+      hasLinkedFileHandle: this.linkedFileHandle !== null,
+      ioBusy: this.ioBusy,
     };
     return this.cachedSnapshot;
   };
@@ -1089,6 +1126,8 @@ export class StudioEngine {
   }): void {
     this.tileStore.clear();
     this.assetStore.clear();
+    this.linkedFileHandle = null;
+    this.linkedFileName = null;
     this.doc = createEmptyDocument(opts);
 
     if (opts.matchPhotoCanvas) {
@@ -5073,11 +5112,123 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
-  // --- Exports & Project Save / Load (.pigture.json v1 & v2 compatible) ---
+  // --- Phase 9: Compact Local .pig Save/Load, Editable PSD I/O & Pro Export ---
+
+  public setProExportModalOpen(open: boolean, initialFormat?: ProExportFormat): void {
+    this.proExportModalOpen = open;
+    if (initialFormat) {
+      this.proExportInitialFormat = initialFormat;
+    }
+    this.emitUiChange();
+  }
+
+  public renderFullResCompositeCanvas(): HTMLCanvasElement {
+    return this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+  }
+
+  public renderLayerBitmapForPsd = (
+    layerId: string,
+    opts: { ignoreMask: boolean }
+  ): RawBitmap => {
+    const original = this.doc.layersById[layerId];
+    if (!original) {
+      return {
+        width: this.doc.width,
+        height: this.doc.height,
+        data: new Uint8ClampedArray(this.doc.width * this.doc.height * 4),
+      };
+    }
+
+    if (typeof document !== 'undefined') {
+      if (opts.ignoreMask && original.mask?.enabled) {
+        const tempDoc: StudioDocument = {
+          ...this.doc,
+          layersById: {
+            ...this.doc.layersById,
+            [layerId]: {
+              ...original,
+              mask: { ...original.mask, enabled: false },
+            },
+          },
+        };
+        const single = this.compositor.renderSingleLayerFullRes(
+          layerId,
+          tempDoc,
+          this.tileStore,
+          this.assetStore
+        );
+        return canvasToBitmap(single);
+      }
+      const single = this.compositor.renderSingleLayerFullRes(
+        layerId,
+        this.doc,
+        this.tileStore,
+        this.assetStore
+      );
+      return canvasToBitmap(single);
+    }
+
+    // Headless Node fallback
+    const clonedLayer: StudioLayerNode = JSON.parse(JSON.stringify(original)) as StudioLayerNode;
+    clonedLayer.visible = true;
+    clonedLayer.opacity = 100;
+    clonedLayer.fillOpacity = 100;
+    clonedLayer.blendMode = 'normal';
+    clonedLayer.clippingMask = false;
+    if (opts.ignoreMask && clonedLayer.mask) {
+      clonedLayer.mask = { ...clonedLayer.mask, enabled: false };
+    }
+    return compositeDocumentToBitmap(
+      {
+        ...this.doc,
+        background: 'transparent',
+        rootOrder: [layerId],
+        layersById: { [layerId]: clonedLayer },
+        childOrderByGroup: {},
+      },
+      this.tileStore,
+      this.assetStore
+    );
+  };
+
+  public async buildProExport(
+    overrides: Omit<
+      ProExportBuildRequest,
+      | 'doc'
+      | 'tileStore'
+      | 'assetStore'
+      | 'compositeCanvas'
+      | 'compositeBitmap'
+      | 'renderLayerBitmap'
+      | 'customBrushPresets'
+      | 'colorSwatches'
+    >
+  ): Promise<ProExportBuildResult> {
+    this.syncBrushAssetsOntoDoc();
+    const compositeCanvas =
+      typeof document !== 'undefined'
+        ? this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore)
+        : undefined;
+    const compositeBitmap = compositeCanvas
+      ? canvasToBitmap(compositeCanvas)
+      : compositeDocumentToBitmap(this.doc, this.tileStore, this.assetStore);
+
+    return buildProExportOutput({
+      ...overrides,
+      doc: this.doc,
+      tileStore: this.tileStore,
+      assetStore: this.assetStore,
+      compositeCanvas,
+      compositeBitmap,
+      renderLayerBitmap: this.renderLayerBitmapForPsd,
+      customBrushPresets: [...this.customBrushPresets],
+      colorSwatches: [...this.colorSwatches],
+    });
+  }
 
   public async exportFormat(fmt: 'png' | 'jpeg' | 'webp' | 'psd' | 'tiff' | 'pdf'): Promise<void> {
     const comp = this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
-    const slug = (this.doc.name || 'pigture-studio').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const slug = buildExportSlug(this.doc.name);
 
     if (fmt === 'png' || fmt === 'jpeg' || fmt === 'webp') {
       const mime = fmt === 'jpeg' ? 'image/jpeg' : fmt === 'webp' ? 'image/webp' : 'image/png';
@@ -5090,25 +5241,340 @@ export class StudioEngine {
       const bytes = encodePdfFromDataUrl(comp.toDataURL('image/png'), this.doc.width, this.doc.height, 'PNG');
       downloadBlob(bytesToBlob(bytes, 'application/pdf'), `${slug}.pdf`);
     } else if (fmt === 'psd') {
-      const flatIds = flattenLayerIdsBottomToTop(this.doc);
-      const psdLayers: PsdLayerInput[] = flatIds
-        .map((id) => this.doc.layersById[id])
-        .filter((l): l is StudioLayerNode => Boolean(l && l.kind !== 'adjustment'))
-        .map((l) => {
-          const single = this.compositor.renderSingleLayerFullRes(l.id, this.doc, this.tileStore, this.assetStore);
-          return {
-            name: l.name,
-            bitmap: canvasToBitmap(single),
-            opacity: l.opacity / 100,
-            hidden: !l.visible,
-            blendMode: BLEND_MODE_META.find((b) => b.value === l.blendMode)?.psdName ?? 'normal',
-          };
-        });
-      const bytes = encodePsd(this.doc.width, this.doc.height, canvasToBitmap(comp), psdLayers);
-      downloadBlob(bytesToBlob(bytes, 'image/vnd.adobe.photoshop'), `${slug}-layered.psd`);
+      const exported = exportStudioDocumentToPsd({
+        doc: this.doc,
+        tileStore: this.tileStore,
+        assetStore: this.assetStore,
+        compositeBitmap: canvasToBitmap(comp),
+        renderLayerBitmap: this.renderLayerBitmapForPsd,
+      });
+      downloadBlob(bytesToBlob(exported.bytes, 'image/vnd.adobe.photoshop'), `${slug}-layered.psd`);
+      this.statusMessage = `Saved Layered PSD (${exported.summary.layerCount} layers, ${exported.summary.groupCount} folders, ${formatBytes(exported.bytes.byteLength)})!`;
+      this.emitUiChange();
+      return;
     }
     this.statusMessage = `Saved ${fmt.toUpperCase()} (${this.doc.width}×${this.doc.height}px) right to your device!`;
     this.emitUiChange();
+  }
+
+  /**
+   * Packs the entire Studio document (all Phase 1–7 layers, groups, sparse tiles,
+   * masks, Smart Filter masks, custom fonts, embedded .cube LUTs, guides & snapshots)
+   * into a compact lossless binary `.pig` ZIP archive.
+   */
+  public async packProjectPigBytes(): Promise<Uint8Array> {
+    this.syncBrushAssetsOntoDoc();
+    let compositeBitmap: RawBitmap | null = null;
+    try {
+      if (typeof document !== 'undefined') {
+        const comp = this.compositor.renderFullResolution(this.doc, this.tileStore, this.assetStore);
+        compositeBitmap = canvasToBitmap(comp);
+      } else {
+        compositeBitmap = compositeDocumentToBitmap(this.doc, this.tileStore, this.assetStore);
+      }
+    } catch {
+      compositeBitmap = null;
+    }
+
+    const packed = await packPigArchive({
+      doc: this.doc,
+      tileStore: this.tileStore,
+      assetStore: this.assetStore,
+      customBrushPresets: [...this.customBrushPresets],
+      colorSwatches: [...this.colorSwatches],
+      compositeBitmap,
+    });
+    return packed.bytes;
+  }
+
+  /**
+   * Saves the current Studio project locally as a compact lossless `.pig` archive.
+   * Uses the browser File System Access API (`showSaveFilePicker`) when available and
+   * remembers the handle for 1-click `Cmd/Ctrl+S` overwrite, with seamless automatic
+   * `<a download>` fallback across Firefox, Safari, desktop & mobile!
+   */
+  public async saveProjectPig(options: { saveAs?: boolean; skipPicker?: boolean } = {}): Promise<void> {
+    if (this.ioBusy) return;
+    this.ioBusy = true;
+    this.emitUiChange();
+
+    try {
+      const slug = buildExportSlug(this.doc.name);
+      const suggestedName = this.linkedFileName?.endsWith('.pig')
+        ? this.linkedFileName
+        : `${slug}.pig`;
+
+      // Fast 1-click overwrite if user already saved/opened via File System Access handle
+      if (!options.saveAs && !options.skipPicker && this.linkedFileHandle) {
+        const isJsonHandle = this.linkedFileHandle.name.toLowerCase().endsWith('.json');
+        const blob = isJsonHandle
+          ? new Blob([this.serializeProjectJsonString()], { type: 'application/json' })
+          : bytesToBlob(await this.packProjectPigBytes(), PIG_ARCHIVE_MIME);
+        await writeBlobToLocalHandle(this.linkedFileHandle, blob);
+        this.statusMessage = `Saved "${this.linkedFileHandle.name}" (${formatBytes(blob.size)}) right on your device!`;
+        return;
+      }
+
+      // Prompt native Save File Picker when supported (unless caller explicitly requested direct download)
+      if (!options.skipPicker) {
+        const picked = await pickLocalPigSaveHandle(suggestedName);
+        if (picked === 'cancelled') {
+          this.statusMessage = 'Save cancelled — your artwork is untouched.';
+          return;
+        }
+        if (picked) {
+          const isJsonHandle = picked.name.toLowerCase().endsWith('.json');
+          const blob = isJsonHandle
+            ? new Blob([this.serializeProjectJsonString()], { type: 'application/json' })
+            : bytesToBlob(await this.packProjectPigBytes(), PIG_ARCHIVE_MIME);
+          await writeBlobToLocalHandle(picked, blob);
+          this.linkedFileHandle = picked;
+          this.linkedFileName = picked.name;
+          this.statusMessage = `Saved "${picked.name}" (${formatBytes(blob.size)})! Press Cmd/Ctrl+S anytime to quick-save.`;
+          return;
+        }
+      }
+
+      // Universal download fallback (Firefox, Safari, mobile, or direct Save As download)
+      const bytes = await this.packProjectPigBytes();
+      const blob = bytesToBlob(bytes, PIG_ARCHIVE_MIME);
+      downloadBlob(blob, suggestedName);
+      this.linkedFileName = suggestedName;
+      this.statusMessage = `Saved compact project "${suggestedName}" (${formatBytes(bytes.byteLength)}) locally!`;
+    } catch (err) {
+      this.statusMessage = `Could not save project: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      this.ioBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  /**
+   * Loads a binary `.pig` project archive buffer back into Studio with 100% lossless
+   * fidelity across all Phase 1–7 features.
+   */
+  public async loadProjectPigBuffer(
+    buffer: ArrayBuffer | Uint8Array,
+    fileName = 'project.pig'
+  ): Promise<void> {
+    const unpacked = await unpackPigArchive(buffer);
+
+    this.tileStore.clear();
+    this.assetStore.clear();
+    this.freeTransformActive = false;
+    this.freeTransformLayerId = null;
+    this.freeTransformStartDoc = null;
+    this.selection = null;
+    this.selectionContours = null;
+
+    // 1. Register embedded custom fonts first so text renders immediately with exact glyphs
+    for (const fontEntry of unpacked.fonts) {
+      try {
+        await registerCustomFontFromBuffer(fontEntry.buffer, fontEntry.fileName);
+      } catch {
+        // Keep loading project even if an exotic font fails FontFace registration
+      }
+    }
+
+    // 2. Register image assets (HTMLCanvasElement in browser, RawBitmap in Node)
+    for (const [assetId, bmp] of Object.entries(unpacked.assets)) {
+      if (typeof document !== 'undefined') {
+        this.assetStore.registerCanvas(assetId, bitmapToCanvas(bmp));
+      } else {
+        this.assetStore.registerBitmap(assetId, bmp);
+      }
+    }
+
+    // 3. Restore all sparse 256×256 tile layers (raster paint, layer masks, smart filter masks)
+    for (const [tlId, tiles] of Object.entries(unpacked.tileLayers)) {
+      this.tileStore.createLayer(tlId);
+      for (const t of tiles) {
+        const entry = this.tileStore.getOrCreateTile(tlId, t.tx, t.ty);
+        entry.data.set(t.data.subarray(0, entry.data.length));
+        entry.version += 1;
+      }
+    }
+
+    // 4. Normalize and apply document state
+    const loadedDoc = unpacked.doc;
+    for (const layer of Object.values(loadedDoc.layersById ?? {})) {
+      if (!Array.isArray(layer.smartFilters)) layer.smartFilters = [];
+      if (layer.transform) {
+        layer.transform.pivotX = layer.transform.pivotX ?? 0.5;
+        layer.transform.pivotY = layer.transform.pivotY ?? 0.5;
+        layer.transform.skewX = layer.transform.skewX ?? 0;
+        layer.transform.skewY = layer.transform.skewY ?? 0;
+        layer.transform.warpMode = layer.transform.warpMode ?? 'none';
+      }
+    }
+    this.doc = {
+      ...loadedDoc,
+      guides: Array.isArray(loadedDoc.guides) ? loadedDoc.guides : [],
+      gridConfig: loadedDoc.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
+      rulerUnit: loadedDoc.rulerUnit ?? 'px',
+      seamlessWrap: loadedDoc.seamlessWrap ?? { enabled: false, previewMode: 'grid' },
+    };
+    if (Array.isArray(unpacked.customBrushPresets)) {
+      this.doc.customBrushPresets = unpacked.customBrushPresets;
+    }
+    if (Array.isArray(unpacked.colorSwatches)) {
+      this.doc.colorSwatches = unpacked.colorSwatches;
+    }
+    this.hydrateBrushAssetsFromDoc();
+    this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
+    this.linkedFileName = fileName;
+    this.fitToViewport();
+    this.renderNow(false);
+    this.history.init(this.doc, this.captureThumbnail());
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    if (this.doc.seamlessWrap?.enabled) {
+      void this.refreshSeamScore();
+    }
+    this.statusMessage = `Opened "${fileName}" (${this.doc.width}×${this.doc.height}px, ${Object.keys(this.doc.layersById).length} layers)!`;
+    this.emitUiChange();
+  }
+
+  /**
+   * Imports a multi-layer Adobe `.psd` file buffer into an editable Studio document.
+   */
+  public async loadPsdBuffer(
+    buffer: ArrayBuffer | Uint8Array,
+    fileName = 'Imported.psd'
+  ): Promise<void> {
+    const imported = importPsdToStudioDocument(buffer, fileName);
+
+    this.tileStore.clear();
+    this.assetStore.clear();
+    this.freeTransformActive = false;
+    this.freeTransformLayerId = null;
+    this.freeTransformStartDoc = null;
+    this.selection = null;
+    this.selectionContours = null;
+    this.linkedFileHandle = null;
+    this.linkedFileName = null;
+
+    for (const [assetId, bmp] of Object.entries(imported.assets)) {
+      if (typeof document !== 'undefined') {
+        this.assetStore.registerCanvas(assetId, bitmapToCanvas(bmp));
+      } else {
+        this.assetStore.registerBitmap(assetId, bmp);
+      }
+    }
+
+    for (const maskEntry of imported.maskTiles) {
+      this.tileStore.importBitmap(
+        maskEntry.tileLayerId,
+        maskEntry.width,
+        maskEntry.height,
+        maskEntry.rgba,
+        true
+      );
+    }
+
+    this.doc = {
+      ...imported.doc,
+      gridConfig: imported.doc.gridConfig ?? { ...DEFAULT_GRID_CONFIG },
+      rulerUnit: imported.doc.rulerUnit ?? 'px',
+    };
+    this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
+    this.fitToViewport();
+    this.renderNow(false);
+    this.history.init(this.doc, this.captureThumbnail());
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+
+    const { layerCount, groupCount, textLayerCount, maskCount } = imported.summary;
+    const extras: string[] = [];
+    if (groupCount > 0) extras.push(`${groupCount} folders`);
+    if (textLayerCount > 0) extras.push(`${textLayerCount} editable text`);
+    if (maskCount > 0) extras.push(`${maskCount} masks`);
+    this.statusMessage = `Opened PSD "${fileName}" (${this.doc.width}×${this.doc.height}px • ${layerCount} layers${extras.length ? `, ${extras.join(', ')}` : ''})!`;
+    this.emitUiChange();
+  }
+
+  /**
+   * Smart universal file opener — automatically handles `.pig`, `.pigture.json`,
+   * `.psd`, `.tiff`, and standard image files (used by Open button, `Cmd/Ctrl+O`,
+   * and canvas drag-and-drop!).
+   */
+  public async openStudioFile(
+    file: File,
+    handle: LocalFileHandle | null = null
+  ): Promise<void> {
+    if (this.ioBusy) return;
+    this.ioBusy = true;
+    this.emitUiChange();
+
+    try {
+      const kind = await detectStudioFileKind(file);
+      if (kind === 'pig') {
+        const buf = await file.arrayBuffer();
+        if (isPigArchiveBytes(new Uint8Array(buf))) {
+          await this.loadProjectPigBuffer(buf, file.name);
+          this.linkedFileHandle = handle;
+          this.linkedFileName = file.name;
+          return;
+        }
+        // Fallback in case someone renamed a JSON file to .pig
+        const txt = new TextDecoder().decode(buf);
+        await this.loadProjectJsonString(txt, file.name);
+        this.linkedFileHandle = handle;
+        this.linkedFileName = file.name;
+        return;
+      }
+
+      if (kind === 'json') {
+        await this.loadProjectJson(file);
+        this.linkedFileHandle = handle;
+        this.linkedFileName = file.name;
+        return;
+      }
+
+      if (kind === 'psd') {
+        const buf = await file.arrayBuffer();
+        await this.loadPsdBuffer(buf, file.name);
+        return;
+      }
+
+      if (kind === 'tiff') {
+        const buf = await file.arrayBuffer();
+        const bmp = decodeTiff(buf);
+        const canvas = bitmapToCanvas(bmp);
+        this.addImageCanvasLayer(canvas, file.name.replace(/\.(tif|tiff)$/i, '') || 'TIFF Photo');
+        return;
+      }
+
+      // Standard image file -> add as crisp full-res image layer
+      await this.addImageFileLayer(file);
+    } catch (err) {
+      this.statusMessage = `Couldn't open "${file.name}": ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      this.ioBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  /**
+   * Opens a local `.pig` project, `.pigture.json`, `.psd`, or image file using the
+   * File System Access API when supported, falling back smoothly to a file input dialog.
+   */
+  public async openLocalProjectPicker(): Promise<void> {
+    const picked = await pickLocalStudioOpenFile();
+    if (picked === 'cancelled') return;
+    if (picked) {
+      await this.openStudioFile(picked.file, picked.handle);
+      return;
+    }
+
+    // Universal fallback for Firefox / Safari / mobile
+    if (typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.pig,.json,.psd,.psb,image/*';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (f) void this.openStudioFile(f, null);
+    };
+    input.click();
   }
 
   public exportProjectPayload(): SerializedPhase5Project {
@@ -6754,6 +7220,9 @@ export class StudioEngine {
       case 'history.redo':
         this.redo();
         return;
+      case 'export.pro-modal':
+        this.setProExportModalOpen(true);
+        return;
       case 'export.png':
         void this.exportFormat('png');
         return;
@@ -6773,7 +7242,16 @@ export class StudioEngine {
         void this.exportFormat('pdf');
         return;
       case 'project.save':
+        void this.saveProjectPig({ saveAs: false });
+        return;
+      case 'project.save-as':
+        void this.saveProjectPig({ saveAs: true });
+        return;
+      case 'project.save-json':
         this.saveProjectJson();
+        return;
+      case 'project.open':
+        void this.openLocalProjectPicker();
         return;
       case 'tool.brush':
         this.selectTool('brush');

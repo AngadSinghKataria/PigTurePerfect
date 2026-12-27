@@ -725,6 +725,110 @@ try {
   });
   saveShotCopy('studio-phase7-transform-liquify.png');
 
+  // PigTure Studio Pro — Phase 9 E2E (Local .pig Project Save -> Reload -> Open, Layered PSD Export/Import & Pro Export Dialog + Target Size Optimizer)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // Build a multi-layer project with a Folder Group + Sticker Shape + Curves Adjustment
+  await page.locator('[data-add-layer-kind="group"]').click();
+  await page.waitForTimeout(120);
+  await page.locator('[data-add-layer-kind="vector"]').click();
+  await page.waitForTimeout(120);
+  await page.locator('[data-inspector-tab="adjust"]').click();
+  await page.locator('[data-add-adj="curves"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-inspector-tab="layers"]').click();
+  const layerCountBeforeSave = await page.locator('[data-layer-row]').count();
+  if (layerCountBeforeSave < 5) {
+    errors.push(`Phase 9 expected >=5 layers before local .pig save, found ${layerCountBeforeSave}`);
+  }
+
+  // 1) Local Client-Side Save Project (.pig) via top toolbar button
+  const pigSavePath = '/tmp/pigture-phase9-e2e.pig';
+  const [pigDownload] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.locator('[data-studio-save-project]').click(),
+  ]);
+  await pigDownload.saveAs(pigSavePath);
+  const pigBytes = fs.readFileSync(pigSavePath);
+  if (pigBytes.byteLength < 1000 || pigBytes[0] !== 0x50 || pigBytes[1] !== 0x4b) {
+    errors.push(`Phase 9 saved .pig file is not a valid ZIP archive (${pigBytes.byteLength} bytes)`);
+  }
+
+  // 2) Reload Studio completely fresh, then Open the saved .pig file locally and verify full layer stack restoration!
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(200);
+  const freshLayerCount = await page.locator('[data-layer-row]').count();
+  await page.locator('[data-studio-open-input]').setInputFiles(pigSavePath);
+  await page.waitForFunction(
+    (expected) => document.querySelectorAll('[data-layer-row]').length >= expected,
+    layerCountBeforeSave,
+    { timeout: 10000 }
+  );
+  const restoredLayerCount = await page.locator('[data-layer-row]').count();
+  if (restoredLayerCount < layerCountBeforeSave || restoredLayerCount <= freshLayerCount) {
+    errors.push(
+      `Phase 9 local .pig reload failed: fresh=${freshLayerCount}, expected>=${layerCountBeforeSave}, got=${restoredLayerCount}`
+    );
+  }
+
+  // 3) Export Layered PSD via Pro Export Modal & Re-Import Editable PSD!
+  const psdSavePath = '/tmp/pigture-phase9-e2e.psd';
+  await page.locator('[data-studio-open-export]').click();
+  await page.locator('[data-pro-export-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-export-format="psd"]').click();
+  await page.waitForTimeout(450);
+  const [psdDownload] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.locator('[data-export-download-btn]').click(),
+  ]);
+  await psdDownload.saveAs(psdSavePath);
+  const psdBytes = fs.readFileSync(psdSavePath);
+  if (psdBytes.subarray(0, 4).toString('ascii') !== '8BPS') {
+    errors.push('Phase 9 exported PSD missing 8BPS header');
+  }
+
+  await page.locator('[data-studio-open-input]').setInputFiles(psdSavePath);
+  await page.waitForTimeout(600);
+  const psdImportedCount = await page.locator('[data-layer-row]').count();
+  if (psdImportedCount < 3) {
+    errors.push(`Phase 9 PSD re-import expected >=3 editable layers, found ${psdImportedCount}`);
+  }
+
+  // 4) Open Pro Export Dialog on clean Studio sample, activate WebP + Fit Under File Size (200 KB) & capture verified screenshot!
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+  await page.locator('[data-studio-open-export]').click();
+  await page.locator('[data-pro-export-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-export-format="webp"]').click();
+  await page.locator('[data-target-size-toggle]').check();
+  await page.locator('[data-target-size-preset="200"]').click();
+  await page.locator('[data-target-size-status]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForTimeout(350);
+  const targetStatusText = (await page.locator('[data-target-size-status]').textContent()) || '';
+  if (!targetStatusText.includes('Fits under 200 KB')) {
+    errors.push(`Phase 9 Target Size optimizer expected "Fits under 200 KB", got "${targetStatusText}"`);
+  }
+  const p9DesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (p9DesktopOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 9 Pro Export Modal open');
+  }
+  await page.screenshot({
+    path: path.join(ARTIFACTS_DIR, 'studio-phase9-io-export.png'),
+    fullPage: false,
+  });
+  saveShotCopy('studio-phase9-io-export.png');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-pro-export-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
@@ -1460,6 +1564,22 @@ try {
     await vpPage.keyboard.press('Escape');
     await vpPage.locator('[data-liquify-modal]').waitFor({ state: 'hidden', timeout: 5000 });
     await vpPage.locator('[data-tool-id="move"]').click();
+
+    // Phase 9: Verify Pro Export Modal + Target File Size Optimizer have zero horizontal overflow on tablet/mobile
+    await vpPage.locator('[data-studio-open-export]').click();
+    await vpPage.locator('[data-pro-export-modal]').waitFor({ state: 'visible', timeout: 5000 });
+    await vpPage.locator('[data-export-format="webp"]').click();
+    await vpPage.locator('[data-target-size-toggle]').check();
+    await vpPage.waitForTimeout(300);
+    const p9VpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (p9VpCheck.scrollW > p9VpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 9 Pro Export Modal horizontal overflow: ${p9VpCheck.scrollW} > ${p9VpCheck.innerW}`);
+    }
+    await vpPage.keyboard.press('Escape');
+    await vpPage.locator('[data-pro-export-modal]').waitFor({ state: 'hidden', timeout: 5000 });
     if (vp.width === 390) {
       await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
         const y = el.getBoundingClientRect().top + window.scrollY - 78;

@@ -70,6 +70,11 @@ export async function saveRecoverySnapshot(
   for (const layer of Object.values(doc.layersById)) {
     if (layer.tileLayerId) referencedTileLayers.add(layer.tileLayerId);
     if (layer.mask?.tileLayerId) referencedTileLayers.add(layer.mask.tileLayerId);
+    if (Array.isArray(layer.smartFilters)) {
+      for (const sf of layer.smartFilters) {
+        if (sf.mask?.tileLayerId) referencedTileLayers.add(sf.mask.tileLayerId);
+      }
+    }
     if (layer.imageAssetId) referencedAssets.add(layer.imageAssetId);
   }
 
