@@ -77,6 +77,8 @@ const ROUTES = [
   '/marketplace-checker/',
   '/seamless-tile-checker/',
   '/dataset-prep/',
+  '/metadata-scrubber/',
+  '/document-scanner/',
 ];
 
 const browser = await chromium.launch({
@@ -368,6 +370,46 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-dataset-prep.png'), fullPage: false });
   saveShotCopy('tool-dataset-prep.png');
 
+  // 4c. New Tools (PR 1) — Metadata Scrubber & Document Scanner E2E + Screenshots
+  await page.goto(`${ORIGIN}${BASE}/metadata-scrubber/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Sample Photo with Hidden GPS/i }).click();
+  await page.waitForSelector('text=Exact spot stored in file!', { timeout: 5000 });
+  await page.waitForSelector('text=PigCam OinkPhone 16 Pro', { timeout: 5000 });
+  await page.getByRole('button', { name: /Wipe All Hidden Info/i }).click();
+  await page.locator('[data-scrub-verified="true"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-metadata-scrubber.png'), fullPage: false });
+  saveShotCopy('tool-metadata-scrubber.png');
+
+  await page.goto(`${ORIGIN}${BASE}/document-scanner/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Try Whiteboard Sample/i }).click();
+  await page.getByRole('button', { name: /Auto-Find Corners/i }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(350);
+  await page.getByRole('button', { name: /Crisp Receipt B&W/i }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /Whiteboard Clean/i }).click();
+  await page.waitForTimeout(300);
+  const docCanvas = page.locator('canvas').first();
+  const docBox = await docCanvas.boundingBox();
+  if (!docBox || docBox.width < 120) {
+    errors.push('Document Scanner pin canvas failed to render');
+  } else {
+    // Drag TL pin slightly to exercise pointer capture & 3x Zoom Magnifier Loupe
+    await page.mouse.move(docBox.x + docBox.width * 0.15, docBox.y + docBox.height * 0.17);
+    await page.mouse.down();
+    await page.mouse.move(docBox.x + docBox.width * 0.16, docBox.y + docBox.height * 0.18, { steps: 4 });
+    await page.mouse.up();
+  }
+  await page.getByRole('button', { name: /Add Page to PDF/i }).click();
+  const scanPageCount = await page.locator('[data-scan-page-id]').count();
+  if (scanPageCount !== 1) {
+    errors.push(`Expected 1 scanned page in PDF stack, found ${scanPageCount}`);
+  }
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-document-scanner.png'), fullPage: false });
+  saveShotCopy('tool-document-scanner.png');
+
   // 5. Mobile Viewport Check (390x844) across all routes + footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
@@ -612,6 +654,53 @@ try {
           `Mobile (${vpLabel}) horizontal overflow on ${toolRoute}: scrollWidth=${overflowCheck.scrollWidth} > innerWidth=${overflowCheck.innerWidth}`
         );
       }
+    }
+
+    await vpCtx.close();
+  }
+
+  // 6. Mobile Zero-Overflow Checks (390x844 & 360x800) on active /metadata-scrubber/ and /document-scanner/
+  const newToolsMobileViewports = [
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+  ];
+
+  for (const vp of newToolsMobileViewports) {
+    const vpLabel = `${vp.width}x${vp.height}`;
+    const vpCtx = await browser.newContext({ viewport: vp });
+    const vpPage = await vpCtx.newPage();
+    vpPage.on('pageerror', (err) => errors.push(`Mobile (${vpLabel}) PageError on ${vpPage.url()}: ${err.message}`));
+
+    // Metadata Scrubber mobile active state
+    await vpPage.goto(`${ORIGIN}${BASE}/metadata-scrubber/`, { waitUntil: 'networkidle' });
+    await vpPage.getByRole('button', { name: /Try Sample Photo with Hidden GPS/i }).click();
+    await vpPage.waitForSelector('text=Exact spot stored in file!', { timeout: 5000 });
+    const msBeforeOverflow = await vpPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    if (msBeforeOverflow) {
+      errors.push(`Mobile (${vpLabel}) horizontal overflow on active /metadata-scrubber/ (before scrub)`);
+    }
+    await vpPage.getByRole('button', { name: /Wipe All Hidden Info/i }).click();
+    await vpPage.locator('[data-scrub-verified="true"]').waitFor({ state: 'visible', timeout: 5000 });
+    const msAfterOverflow = await vpPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    if (msAfterOverflow) {
+      errors.push(`Mobile (${vpLabel}) horizontal overflow on active /metadata-scrubber/ (after scrub)`);
+    }
+
+    // Document Scanner mobile active state
+    await vpPage.goto(`${ORIGIN}${BASE}/document-scanner/`, { waitUntil: 'networkidle' });
+    await vpPage.getByRole('button', { name: /Try Whiteboard Sample/i }).click();
+    await vpPage.getByRole('button', { name: /Auto-Find Corners/i }).waitFor({ state: 'visible', timeout: 5000 });
+    await vpPage.getByRole('button', { name: /Add Page to PDF/i }).click();
+    await vpPage.locator('[data-scan-page-id]').first().waitFor({ state: 'visible', timeout: 5000 });
+    const dsOverflow = await vpPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    if (dsOverflow) {
+      errors.push(`Mobile (${vpLabel}) horizontal overflow on active /document-scanner/`);
     }
 
     await vpCtx.close();
