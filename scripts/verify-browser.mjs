@@ -187,12 +187,59 @@ try {
   await page.getByRole('button', { name: /Try Sample Photo/i }).click();
   await page.waitForSelector('text=Ready to edit:', { timeout: 5000 });
 
-  // PigTure Studio
+  // PigTure Studio Pro (Phase 1 E2E: 4K custom doc, Cmd/Ctrl+K Command Palette, Simple/Pro mode, Split Before/After + Desktop Screenshot)
   await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
   await page.waitForTimeout(400);
-  await page.getByRole('button', { name: '+ Shape' }).click();
-  await page.getByRole('button', { name: /Grid/i }).click();
+
+  // 1) Add Shape + Toggle Grid
+  await page.locator('[data-studio-inspector]').getByRole('button', { name: '+ Shape' }).click();
+  await page.locator('[data-studio-topbar]').getByRole('button', { name: /Grid/i }).click();
+  await page.waitForTimeout(200);
+
+  // 2) Open Command Palette via Ctrl+K, search "4K", create 3840x2160 4K custom doc
+  await page.keyboard.press('Control+k');
+  await page.locator('[data-studio-command-palette]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-command-palette-input]').fill('4k');
+  await page.locator('[data-command-id="doc.new-4k"]').click();
+  await page.waitForTimeout(400);
+  const docSizeText = (await page.locator('[data-studio-doc-size]').textContent()) || '';
+  if (!docSizeText.includes('3840×2160')) {
+    errors.push(`Studio 4K doc creation failed: expected 3840×2160, got "${docSizeText}"`);
+  }
+
+  // 3) Switch Simple -> Pro workspace mode & verify zero overflow
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+  const studioMode = await page.locator('[data-studio-workspace]').getAttribute('data-workspace-mode');
+  if (studioMode !== 'pro') {
+    errors.push(`Studio Pro mode switch failed: got "${studioMode}"`);
+  }
+
+  // 4) Add a Color Glow-Up & toggle Live Split Before/After Curtain
+  await page.locator('[data-studio-inspector]').getByRole('button', { name: '+ Glow' }).click();
+  await page.locator('[data-studio-inspector]').getByRole('button', { name: '+ Text' }).click();
+  await page.locator('[data-studio-split-toggle]').click();
+  await page.waitForTimeout(350);
+  const splitLabel = (await page.locator('[data-studio-split-toggle]').textContent()) || '';
+  if (!splitLabel.includes('Split ON')) {
+    errors.push(`Studio Split Before/After toggle failed: got "${splitLabel}"`);
+  }
+
+  // Scroll cleanly to Studio workspace for verified Phase 1 desktop screenshot
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 82;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
   await page.waitForTimeout(300);
+  const studioDesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (studioDesktopOverflow) {
+    errors.push('Desktop horizontal overflow on interactive /studio/ (Pro + 4K + Split)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase1-desktop.png'), fullPage: false });
+  saveShotCopy('studio-phase1-desktop.png');
 
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
@@ -785,6 +832,62 @@ try {
     );
     if (dsOverflow) {
       errors.push(`Mobile (${vpLabel}) horizontal overflow on active /document-scanner/`);
+    }
+
+    await vpCtx.close();
+  }
+
+  // 7. PigTure Studio Pro Phase 1 — Tablet & Mobile Zero-Overflow + Interactive Checks (768x1024, 390x844, 360x800, 320x568)
+  for (const vp of [
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+    { width: 320, height: 568 },
+  ]) {
+    const vpLabel = `${vp.width}x${vp.height}`;
+    const vpCtx = await browser.newContext({ viewport: vp });
+    const vpPage = await vpCtx.newPage();
+    vpPage.on('pageerror', (err) => errors.push(`Studio (${vpLabel}) PageError: ${err.message}`));
+    vpPage.on('console', (msg) => {
+      const text = msg.text();
+      if (msg.type() === 'error' && !text.includes('fonts.g')) {
+        errors.push(`Studio (${vpLabel}) ConsoleError: ${text}`);
+      }
+    });
+
+    await vpPage.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+    await vpPage.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+    await vpPage.waitForTimeout(300);
+
+    // Check Simple mode overflow
+    const simpleCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (simpleCheck.scrollW > simpleCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Simple mode horizontal overflow: ${simpleCheck.scrollW} > ${simpleCheck.innerW}`);
+    }
+
+    // Switch to Pro mode + toggle Split Before/After
+    await vpPage.locator('[data-mode-btn="pro"]').click();
+    await vpPage.locator('[data-studio-split-toggle]').click();
+    await vpPage.waitForTimeout(250);
+    const proCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (proCheck.scrollW > proCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Pro+Split mode horizontal overflow: ${proCheck.scrollW} > ${proCheck.innerW}`);
+    }
+
+    if (vp.width === 390) {
+      await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
+        const y = el.getBoundingClientRect().top + window.scrollY - 78;
+        window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+      });
+      await vpPage.waitForTimeout(250);
+      await vpPage.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase1-mobile.png'), fullPage: false });
+      saveShotCopy('studio-phase1-mobile.png');
     }
 
     await vpCtx.close();

@@ -1,0 +1,105 @@
+import React, { useEffect, useRef } from 'react';
+import { StudioEngine, useStudioSnapshot } from '@/lib/studio/engine';
+import { attachStudioShortcuts } from '@/lib/studio/shortcuts';
+import { usePendingImage } from '@/lib/usePendingImage';
+import { CanvasViewport } from './CanvasViewport';
+import { CommandPaletteModal } from './CommandPaletteModal';
+import { ContextualActionBar } from './ContextualActionBar';
+import { HistoryScrubberBar } from './HistoryScrubberBar';
+import { NewDocumentModal, ResizeCanvasModal } from './io/NewDocumentModal';
+import { LeftToolDock } from './LeftToolDock';
+import { RightInspectorDock } from './RightInspectorDock';
+import { TopMenuBar } from './TopMenuBar';
+
+export const StudioWorkspace: React.FC = () => {
+  const engineRef = useRef<StudioEngine | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = new StudioEngine(true);
+  }
+  const engine = engineRef.current;
+  const snap = useStudioSnapshot(engine);
+
+  // Initialize WebGL2 + sample document on client mount (prevents SSR hydration mismatch)
+  useEffect(() => {
+    engine.mountClient();
+    return () => {
+      engine.dispose();
+    };
+  }, [engine]);
+
+  // Accept pending image handoff from Home page
+  usePendingImage((canvas, name) => {
+    engine.addImageCanvasLayer(canvas, name);
+  });
+
+  // Attach global keyboard shortcuts (Cmd/Ctrl+K, Undo/Redo, Space+drag, zoom, tools)
+  useEffect(() => {
+    return attachStudioShortcuts({
+      openCommandPalette: () => engine.setCommandPaletteOpen(!engine.getSnapshot().commandPaletteOpen),
+      closeModalsOrFocus: () => {
+        const s = engine.getSnapshot();
+        if (s.commandPaletteOpen) {
+          engine.setCommandPaletteOpen(false);
+        } else if (s.newDocModalOpen) {
+          engine.setNewDocModalOpen(false);
+        } else if (s.resizeCanvasModalOpen) {
+          engine.setResizeCanvasModalOpen(false);
+        } else if (s.cropDraft) {
+          engine.cancelCrop();
+        } else if (s.fullscreenFocus) {
+          engine.setFullscreenFocus(false);
+        }
+      },
+      undo: () => engine.undo(),
+      redo: () => engine.redo(),
+      selectTool: (tool) => engine.selectTool(tool),
+      zoomIn: () => engine.zoomStep('in'),
+      zoomOut: () => engine.zoomStep('out'),
+      fitToScreen: () => engine.fitToViewport(),
+      zoom100: () => engine.setZoom(1),
+      toggleSplitBeforeAfter: () => engine.toggleSplitBeforeAfter(),
+      toggleFullscreenFocus: () => engine.setFullscreenFocus(!engine.getSnapshot().fullscreenFocus),
+      selectAll: () => engine.selectAll(),
+      deselect: () => engine.clearSelection(),
+      adjustBrushSize: (delta) => engine.setMaskBrushSize(engine.getSnapshot().maskBrushSize + delta),
+      setSpacePanning: (active) => engine.setSpacePanning(active),
+    });
+  }, [engine]);
+
+  const shellClasses = snap.fullscreenFocus
+    ? 'fixed inset-0 z-50 flex flex-col gap-3 overflow-y-auto bg-[#FFF9F2] p-2.5 sm:p-4'
+    : 'min-w-0 max-w-full space-y-3';
+
+  return (
+    <div
+      data-studio-workspace
+      data-workspace-mode={snap.workspaceMode}
+      data-fullscreen-focus={snap.fullscreenFocus ? 'true' : 'false'}
+      className={shellClasses}
+    >
+      {/* Top Action, Mode, Split Curtain & Export Bar */}
+      <TopMenuBar engine={engine} snap={snap} />
+
+      {/* Main 3-Pane Responsive Studio Grid */}
+      <div className="grid min-w-0 max-w-full gap-3 lg:grid-cols-12">
+        {/* Left Tool Dock */}
+        <LeftToolDock engine={engine} snap={snap} />
+
+        {/* Center Stage: Canvas Viewport + Floating Contextual Bar + History Scrubber */}
+        <div className="comic-card order-1 flex min-w-0 max-w-full flex-col gap-2.5 bg-white p-2.5 sm:p-3 lg:order-2 lg:col-span-6">
+          <CanvasViewport engine={engine} snap={snap} />
+          <ContextualActionBar engine={engine} snap={snap} />
+          <HistoryScrubberBar engine={engine} snap={snap} />
+        </div>
+
+        {/* Right Collapsible Tabbed Inspector Dock */}
+        <RightInspectorDock engine={engine} snap={snap} />
+      </div>
+
+      {/* Modals */}
+      <CommandPaletteModal engine={engine} snap={snap} />
+      <NewDocumentModal engine={engine} snap={snap} />
+      <ResizeCanvasModal engine={engine} snap={snap} />
+    </div>
+  );
+};
