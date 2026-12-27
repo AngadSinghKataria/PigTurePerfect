@@ -141,13 +141,31 @@ try {
         const parsed = JSON.parse(el.textContent || '{}');
         return parsed['@type'];
       });
+      const attrEl = document.querySelector('[data-header-attribution]');
+      const attrRect = attrEl ? attrEl.getBoundingClientRect() : null;
+      const attrStyle = attrEl ? window.getComputedStyle(attrEl) : null;
+      const headerAttributionVisible = Boolean(
+        attrEl &&
+          attrRect &&
+          attrStyle &&
+          attrStyle.display !== 'none' &&
+          attrStyle.visibility !== 'hidden' &&
+          attrRect.width > 0 &&
+          attrRect.height > 0 &&
+          attrRect.left >= -0.5 &&
+          attrRect.right <= window.innerWidth + 0.5 &&
+          (attrEl.textContent || '').includes('Frolicking Piggy team')
+      );
       const footerText = document.querySelector('footer')?.textContent || '';
       const hasOverflow = document.documentElement.scrollWidth > window.innerWidth + 2;
-      return { title, desc, canonical, ogImg, h1, jsonLds, footerText, hasOverflow };
+      return { title, desc, canonical, ogImg, h1, jsonLds, headerAttributionVisible, footerText, hasOverflow };
     });
 
     if (!check.title || !check.desc || !check.canonical || !check.ogImg || !check.h1 || check.jsonLds.length < 2) {
       errors.push(`SEO incomplete on ${route}: ${JSON.stringify(check)}`);
+    }
+    if (!check.headerAttributionVisible) {
+      errors.push(`Missing or clipped Frolicking Piggy team header attribution on ${route} (desktop)`);
     }
     if (!check.footerText.includes('Frolicking Piggy team')) {
       errors.push(`Missing Frolicking Piggy team footer credit on ${route}`);
@@ -161,8 +179,11 @@ try {
   // 3. E2E Interactive flows + Desktop Screenshots
   // Home Page
   await page.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'friendly-home-desktop.png'), fullPage: false });
   saveShotCopy('friendly-home-desktop.png');
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'header-frolicking-piggy-desktop.png'), fullPage: false });
+  saveShotCopy('header-frolicking-piggy-desktop.png');
   await page.getByRole('button', { name: /Try Sample Photo/i }).click();
   await page.waitForSelector('text=Ready to edit:', { timeout: 5000 });
 
@@ -410,7 +431,7 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'tool-document-scanner.png'), fullPage: false });
   saveShotCopy('tool-document-scanner.png');
 
-  // 5. Mobile Viewport Check (390x844) across all routes + footer credit check
+  // 5. Mobile Viewport Check (390x844) across all routes + header attribution & footer credit check
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mPage = await mobileCtx.newPage();
   mPage.on('pageerror', (err) => errors.push(`Mobile PageError on ${mPage.url()}: ${err.message}`));
@@ -419,17 +440,80 @@ try {
     await mPage.goto(`${ORIGIN}${BASE}${route}`, { waitUntil: 'networkidle' });
     const mobileCheck = await mPage.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 2;
+      const attrEl = document.querySelector('[data-header-attribution]');
+      const attrRect = attrEl ? attrEl.getBoundingClientRect() : null;
+      const attrStyle = attrEl ? window.getComputedStyle(attrEl) : null;
+      const headerAttributionVisible = Boolean(
+        attrEl &&
+          attrRect &&
+          attrStyle &&
+          attrStyle.display !== 'none' &&
+          attrStyle.visibility !== 'hidden' &&
+          attrRect.width > 0 &&
+          attrRect.height > 0 &&
+          attrRect.left >= -0.5 &&
+          attrRect.right <= window.innerWidth + 0.5 &&
+          (attrEl.textContent || '').includes('Frolicking Piggy team')
+      );
       const footerText = document.querySelector('footer')?.textContent || '';
-      return { overflow, hasTeam: footerText.includes('Frolicking Piggy team') };
+      return { overflow, headerAttributionVisible, hasTeam: footerText.includes('Frolicking Piggy team') };
     });
     if (mobileCheck.overflow) {
       errors.push(`Mobile horizontal overflow on ${route}`);
     }
+    if (!mobileCheck.headerAttributionVisible) {
+      errors.push(`Mobile missing or clipped Frolicking Piggy team header attribution on ${route}`);
+    }
     if (!mobileCheck.hasTeam) {
       errors.push(`Mobile missing Frolicking Piggy team footer credit on ${route}`);
     }
+    if (route === '/') {
+      await mPage.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await mPage.screenshot({ path: path.join(ARTIFACTS_DIR, 'header-frolicking-piggy-mobile.png'), fullPage: false });
+      saveShotCopy('header-frolicking-piggy-mobile.png');
+    }
   }
   await mobileCtx.close();
+
+  // 5b. Tablet & narrow mobile viewports (768x1024, 360x800, 320x568) header attribution + zero-overflow check
+  for (const vp of [
+    { width: 768, height: 1024 },
+    { width: 360, height: 800 },
+    { width: 320, height: 568 },
+  ]) {
+    const vpLabel = `${vp.width}x${vp.height}`;
+    const vpCtx = await browser.newContext({ viewport: vp });
+    const vpPage = await vpCtx.newPage();
+    vpPage.on('pageerror', (err) => errors.push(`Viewport (${vpLabel}) PageError on ${vpPage.url()}: ${err.message}`));
+
+    await vpPage.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'networkidle' });
+    const vpCheck = await vpPage.evaluate(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth;
+      const attrEl = document.querySelector('[data-header-attribution]');
+      const attrRect = attrEl ? attrEl.getBoundingClientRect() : null;
+      const attrStyle = attrEl ? window.getComputedStyle(attrEl) : null;
+      const visible = Boolean(
+        attrEl &&
+          attrRect &&
+          attrStyle &&
+          attrStyle.display !== 'none' &&
+          attrStyle.visibility !== 'hidden' &&
+          attrRect.width > 0 &&
+          attrRect.height > 0 &&
+          attrRect.left >= -0.5 &&
+          attrRect.right <= window.innerWidth + 0.5 &&
+          (attrEl.textContent || '').includes('Frolicking Piggy team')
+      );
+      return { overflow, visible };
+    });
+    if (vpCheck.overflow) {
+      errors.push(`Viewport (${vpLabel}) horizontal overflow on /`);
+    }
+    if (!vpCheck.visible) {
+      errors.push(`Viewport (${vpLabel}) missing or clipped Frolicking Piggy team header attribution on /`);
+    }
+    await vpCtx.close();
+  }
 
   // 5. Mobile Slicer — Custom Boxes & Tools Menu overflow checks across 390x844, 360x800, 320x568
   const slicerMobileViewports = [
@@ -717,4 +801,4 @@ if (errors.length > 0) {
   console.error('VERIFICATION ERRORS:\n' + errors.join('\n'));
   process.exit(1);
 }
-console.log('ZERO console errors, ZERO page errors, ZERO layout overflow, ALL SEO/AEO schemas & Frolicking Piggy footer verified!');
+console.log('ZERO console errors, ZERO page errors, ZERO layout overflow, ALL SEO/AEO schemas & Frolicking Piggy header + footer verified!');
