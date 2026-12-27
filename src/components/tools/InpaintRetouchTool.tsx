@@ -32,8 +32,8 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(
     variant === 'remove-watermark'
-      ? 'Paint or drag a box over the watermark, then click Run Content-Aware Fill!'
-      : 'Click dust/blemishes with Spot Healing, or Alt+Click with Clone Stamp to pick a clean source!'
+      ? 'Paint or draw a box over whatever you want gone, then click Magic Fill!'
+      : 'Tap dust or blemishes with Spot Fixer, or pick a clean spot with Clone Stamp!'
   );
 
   const [history, setHistory] = useState<ImageData[]>([]);
@@ -204,7 +204,7 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
       setCloneSource(pt);
       setPickingSource(false);
       cloneOffsetRef.current = null;
-      setStatus(`Clone source locked at (${pt.x}, ${pt.y}). Now paint over target area!`);
+      setStatus('Clean spot locked! Now paint right over the area you want to cover.');
       return;
     }
 
@@ -279,7 +279,7 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
   const runInpaint = async () => {
     if (!workCanvas || !maskRef.current) return;
     setBusy(true);
-    setStatus(`Running ${inpaintEngine === 'telea' ? 'Telea Fast Marching' : 'Patch Exemplar'} inpainting locally...`);
+    setStatus(`Erasing & filling with ${inpaintEngine === 'telea' ? 'Smooth Fill' : 'Texture Match'} right on your device...`);
     await new Promise((r) => setTimeout(r, 20));
     try {
       const bmp = canvasToBitmap(workCanvas);
@@ -293,7 +293,7 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
       setHasMask(false);
       pushHistory(workCanvas);
       redrawView();
-      setStatus('Content-Aware Inpainting complete! Slide Before/After or paint another pass.');
+      setStatus('Poof — all cleaned up! Tap Compare to slide Before/After, or brush another spot.');
     } finally {
       setBusy(false);
     }
@@ -328,8 +328,8 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
         samplePreset="watermarked-landscape"
         sampleLabel={
           variant === 'remove-watermark'
-            ? 'Load Watermarked Landscape Sample'
-            : 'Load Blemish & Dust Photo Sample'
+            ? 'Try Watermarked Photo Sample'
+            : 'Try Blemish & Dust Photo Sample'
         }
       />
     );
@@ -340,23 +340,23 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-extrabold">
-            {variant === 'remove-watermark' ? 'Inpaint & Eraser' : 'Healing & Clone Tools'}
+            {variant === 'remove-watermark' ? 'Magic Eraser' : 'Fix & Clone Tools'}
           </h2>
           <button type="button" onClick={() => setWorkCanvas(null)} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-            New Image
+            New Pic
           </button>
         </div>
 
         {/* Tool Buttons */}
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setTool('mask-brush')} className={`comic-btn py-2 text-xs ${tool === 'mask-brush' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
-            <Paintbrush className="h-3.5 w-3.5" /> Mask Brush
+            <Paintbrush className="h-3.5 w-3.5" /> Erase Brush
           </button>
           <button type="button" onClick={() => setTool('mask-box')} className={`comic-btn py-2 text-xs ${tool === 'mask-box' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
-            <Square className="h-3.5 w-3.5" /> Box Mask
+            <Square className="h-3.5 w-3.5" /> Box Select
           </button>
           <button type="button" onClick={() => setTool('spot-heal')} className={`comic-btn py-2 text-xs ${tool === 'spot-heal' ? 'comic-btn-green' : 'comic-btn-white'}`}>
-            <Sparkles className="h-3.5 w-3.5" /> Spot Heal
+            <Sparkles className="h-3.5 w-3.5" /> Spot Fixer
           </button>
           <button type="button" onClick={() => setTool('clone-stamp')} className={`comic-btn py-2 text-xs ${tool === 'clone-stamp' ? 'comic-btn-yellow' : 'comic-btn-white'}`}>
             <Crosshair className="h-3.5 w-3.5" /> Clone Stamp
@@ -366,18 +366,18 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
         {/* Content-Aware Fill controls */}
         {(tool === 'mask-brush' || tool === 'mask-box') && (
           <div className="space-y-2.5 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-3">
-            <p className="font-display text-xs font-extrabold">Content-Aware Engine</p>
+            <p className="font-display text-xs font-extrabold">Smart Fill Style</p>
             <div className="grid grid-cols-2 gap-1.5">
-              <button type="button" onClick={() => setInpaintEngine('telea')} className={`rounded-xl border-2 border-[#3B1F16] py-1 text-xs font-bold ${inpaintEngine === 'telea' ? 'bg-[#FFD23F]' : 'bg-white'}`}>
-                Telea FMM
+              <button type="button" onClick={() => setInpaintEngine('telea')} title="Telea Fast Marching — great for skies, walls, and text" className={`rounded-xl border-2 border-[#3B1F16] py-1 text-xs font-bold ${inpaintEngine === 'telea' ? 'bg-[#FFD23F]' : 'bg-white'}`}>
+                Smooth Fill
               </button>
-              <button type="button" onClick={() => setInpaintEngine('patch')} className={`rounded-xl border-2 border-[#3B1F16] py-1 text-xs font-bold ${inpaintEngine === 'patch' ? 'bg-[#FFD23F]' : 'bg-white'}`}>
-                Patch Exemplar
+              <button type="button" onClick={() => setInpaintEngine('patch')} title="Patch Exemplar — great for grass, patterns, and textures" className={`rounded-xl border-2 border-[#3B1F16] py-1 text-xs font-bold ${inpaintEngine === 'patch' ? 'bg-[#FFD23F]' : 'bg-white'}`}>
+                Texture Match
               </button>
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={runInpaint} disabled={busy || !hasMask} className="comic-btn comic-btn-primary flex-1 py-2 text-xs">
-                <Sparkles className="h-3.5 w-3.5" /> {busy ? 'Filling...' : 'Run Magic Fill'}
+                <Sparkles className="h-3.5 w-3.5" /> {busy ? 'Erasing...' : 'Magic Fill'}
               </button>
               <button
                 type="button"
@@ -388,7 +388,7 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
                 }}
                 className="comic-btn comic-btn-white px-2.5 text-xs"
               >
-                Clear Mask
+                Clear
               </button>
             </div>
           </div>
@@ -403,11 +403,11 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
               className={`comic-btn w-full py-1.5 text-xs ${pickingSource ? 'comic-btn-primary' : 'comic-btn-white'}`}
             >
               <Crosshair className="h-3.5 w-3.5" />
-              {pickingSource ? 'Now Click Source Point on Image...' : 'Pick Source Point (or Alt+Click)'}
+              {pickingSource ? 'Tap a Clean Spot on the Photo...' : 'Pick Clean Spot (or Alt+Click)'}
             </button>
             <label className="flex items-center gap-2 text-xs font-bold">
               <input type="checkbox" checked={alignedClone} onChange={(e) => setAlignedClone(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" />
-              Aligned Cloning
+              Move Source With Brush (Aligned)
             </label>
           </div>
         )}
@@ -415,17 +415,17 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
         {/* Brush Sliders */}
         <div className="space-y-2.5">
           <div>
-            <label className="text-xs font-extrabold">Brush Diameter: {brushSize}px</label>
+            <label className="text-xs font-extrabold">Brush Size: {brushSize}px</label>
             <input type="range" min={8} max={110} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="pig-slider" />
           </div>
           {tool === 'clone-stamp' && (
             <>
               <div>
-                <label className="text-xs font-extrabold">Hardness: {hardness}%</label>
+                <label className="text-xs font-extrabold">Edge Softness: {hardness}%</label>
                 <input type="range" min={0} max={100} value={hardness} onChange={(e) => setHardness(Number(e.target.value))} className="pig-slider" />
               </div>
               <div>
-                <label className="text-xs font-extrabold">Opacity: {opacity}%</label>
+                <label className="text-xs font-extrabold">Strength (Opacity): {opacity}%</label>
                 <input type="range" min={10} max={100} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="pig-slider" />
               </div>
             </>
@@ -441,12 +441,12 @@ export const InpaintRetouchTool: React.FC<InpaintRetouchToolProps> = ({ variant 
             <Redo2 className="h-3.5 w-3.5" /> Redo
           </button>
           <button type="button" onClick={() => setCompareMode((v) => !v)} className={`comic-btn py-1.5 text-xs ${compareMode ? 'comic-btn-sky' : 'comic-btn-white'}`}>
-            <Eye className="h-3.5 w-3.5" /> Split
+            <Eye className="h-3.5 w-3.5" /> Compare
           </button>
         </div>
 
         <button type="button" onClick={handleExport} className="comic-btn comic-btn-green w-full py-2.5 text-sm">
-          <Download className="h-4 w-4" /> Export Cleaned PNG
+          <Download className="h-4 w-4" /> Save Clean PNG
         </button>
       </div>
 

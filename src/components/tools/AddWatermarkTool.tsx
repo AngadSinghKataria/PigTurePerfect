@@ -189,7 +189,7 @@ export const AddWatermarkTool: React.FC = () => {
         }}
         onMultipleFiles={handleMulti}
         samplePreset="sunset-raw"
-        sampleLabel="Load Sunset Photo Sample"
+        sampleLabel="Try Sunset Photo Sample"
       />
     );
   }
@@ -198,9 +198,9 @@ export const AddWatermarkTool: React.FC = () => {
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold">Watermark Designer</h2>
+          <h2 className="font-display text-lg font-extrabold">Watermark Maker</h2>
           <label className="comic-btn comic-btn-sky cursor-pointer px-2.5 py-1 text-xs">
-            <Plus className="h-3.5 w-3.5" /> Add Batch ({batch.length})
+            <Plus className="h-3.5 w-3.5" /> Add Pics ({batch.length})
             <input
               type="file"
               accept="image/*"
@@ -243,7 +243,7 @@ export const AddWatermarkTool: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-extrabold">Font Size: {fontSize}px</label>
+                <label className="text-xs font-extrabold">Text Size: {fontSize}px</label>
                 <input type="range" min={16} max={140} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="pig-slider" />
               </div>
               <div>
@@ -255,7 +255,7 @@ export const AddWatermarkTool: React.FC = () => {
         ) : (
           <div className="space-y-3 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-3">
             <label className="comic-btn comic-btn-yellow w-full cursor-pointer py-2 text-xs">
-              Upload PNG / SVG Logo
+              Pick Your Logo (PNG / SVG)
               <input
                 type="file"
                 accept="image/*"
@@ -267,7 +267,7 @@ export const AddWatermarkTool: React.FC = () => {
               />
             </label>
             <div>
-              <label className="text-xs font-extrabold">Logo Scale: {logoScale}%</label>
+              <label className="text-xs font-extrabold">Logo Size: {logoScale}%</label>
               <input type="range" min={5} max={80} value={logoScale} onChange={(e) => setLogoScale(Number(e.target.value))} className="pig-slider" />
             </div>
           </div>
@@ -278,8 +278,8 @@ export const AddWatermarkTool: React.FC = () => {
           {(
             [
               ['single', 'Single / Drag'],
-              ['diagonal-tile', 'Diagonal Tile'],
-              ['grid-tile', 'Grid Tile'],
+              ['diagonal-tile', 'Repeat Diagonal'],
+              ['grid-tile', 'Repeat Grid'],
             ] as const
           ).map(([m, lbl]) => (
             <button key={m} type="button" onClick={() => setPlacement(m)} className={`rounded-xl border-2 border-[#3B1F16] py-1.5 text-xs font-extrabold ${placement === m ? 'bg-[#FFD23F]' : 'bg-white'}`}>
@@ -290,7 +290,7 @@ export const AddWatermarkTool: React.FC = () => {
 
         {placement === 'single' ? (
           <div>
-            <p className="mb-1 text-xs font-extrabold">9-Point Anchor (or drag directly on preview):</p>
+            <p className="mb-1 text-xs font-extrabold">Quick Snap Spot (or drag right on the pic):</p>
             <div className="grid w-36 grid-cols-3 gap-1">
               {(['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'] as Anchor[]).map((a) => (
                 <button
@@ -311,43 +311,43 @@ export const AddWatermarkTool: React.FC = () => {
           </div>
         ) : (
           <div>
-            <label className="text-xs font-extrabold">Tile Spacing: {tileSpacing}px</label>
+            <label className="text-xs font-extrabold">Space Between Repeats: {tileSpacing}px</label>
             <input type="range" min={100} max={460} value={tileSpacing} onChange={(e) => setTileSpacing(Number(e.target.value))} className="pig-slider" />
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-extrabold">Opacity: {opacity}%</label>
+            <label className="text-xs font-extrabold">See-Through (Opacity): {opacity}%</label>
             <input type="range" min={5} max={100} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="pig-slider" />
           </div>
           <div>
-            <label className="text-xs font-extrabold">Rotation: {rotation}°</label>
+            <label className="text-xs font-extrabold">Tilt Angle: {rotation}°</label>
             <input type="range" min={-180} max={180} value={rotation} onChange={(e) => setRotation(Number(e.target.value))} className="pig-slider" />
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-2">
           <select value={blendMode} onChange={(e) => setBlendMode(e.target.value as GlobalCompositeOperation)} className="comic-input text-xs">
-            <option value="source-over">Blend: Normal</option>
-            <option value="overlay">Blend: Overlay</option>
-            <option value="multiply">Blend: Multiply</option>
-            <option value="screen">Blend: Screen</option>
-            <option value="soft-light">Blend: Soft Light</option>
+            <option value="source-over">Style: Normal</option>
+            <option value="overlay">Style: Overlay</option>
+            <option value="multiply">Style: Multiply</option>
+            <option value="screen">Style: Screen</option>
+            <option value="soft-light">Style: Soft Light</option>
           </select>
           <label className="flex items-center gap-1.5 text-xs font-bold">
             <input type="checkbox" checked={dropShadow} onChange={(e) => setDropShadow(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" />
-            Shadow
+            Drop Shadow
           </label>
         </div>
 
         <div className="flex flex-col gap-2 pt-2">
           <button type="button" onClick={exportSingle} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-            <Download className="h-4 w-4" /> Download Watermarked PNG
+            <Download className="h-4 w-4" /> Save Watermarked PNG
           </button>
           {batch.length > 1 && (
             <button type="button" onClick={exportBatchZip} className="comic-btn comic-btn-green w-full py-2 text-sm">
-              <Archive className="h-4 w-4" /> Export All ({batch.length}) as ZIP
+              <Archive className="h-4 w-4" /> Save All ({batch.length} pics) as ZIP
             </button>
           )}
         </div>
@@ -356,9 +356,9 @@ export const AddWatermarkTool: React.FC = () => {
       {/* Interactive Preview */}
       <div className="comic-card bg-white p-4 lg:col-span-7">
         <div className="mb-2 flex items-center justify-between text-xs font-extrabold">
-          <span>{placement === 'single' ? 'Drag anywhere on canvas to reposition watermark' : 'Live Tiled Pattern Preview'}</span>
+          <span>{placement === 'single' ? 'Drag right on the picture to move your watermark' : 'Live Repeating Pattern Preview'}</span>
           <button type="button" onClick={() => setBatch([])} className="comic-btn comic-btn-white px-2.5 py-1 text-xs">
-            Reset
+            Start Over
           </button>
         </div>
         <div className="checkerboard-bg flex items-center justify-center rounded-2xl border-[2.5px] border-[#3B1F16] p-3">

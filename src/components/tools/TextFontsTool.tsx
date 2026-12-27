@@ -63,7 +63,7 @@ export const TextFontsTool: React.FC = () => {
         setSelectedGlyph(res.glyphs.find((g) => g.char && g.char.trim()) ?? res.glyphs[0] ?? null);
       } catch {
         // woff2 may not be directly parsed by opentype.js without decompression; keep canvas font working cleanly
-        setFontError('Loaded font for Canvas Overlay! For full opentype.js glyph extraction, upload a .ttf, .otf, or .woff font.');
+        setFontError('Your font is ready in the Text Maker! To inspect all letters & export SVG shapes, upload a .ttf, .otf, or .woff file.');
       }
     } catch (e) {
       setFontError(e instanceof Error ? e.message : 'Failed to load font file');
@@ -245,10 +245,10 @@ export const TextFontsTool: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap gap-3">
         <button type="button" onClick={() => setTab('overlay')} className={`comic-btn text-sm ${tab === 'overlay' ? 'comic-btn-primary' : 'comic-btn-white'}`}>
-          <Type className="h-4 w-4" /> Comic Text Overlay Editor
+          <Type className="h-4 w-4" /> Comic &amp; Meme Text Maker
         </button>
         <button type="button" onClick={() => setTab('inspector')} className={`comic-btn text-sm ${tab === 'inspector' ? 'comic-btn-yellow' : 'comic-btn-white'}`}>
-          <FileSearch className="h-4 w-4" /> Font Extraction &amp; Inspector (opentype.js)
+          <FileSearch className="h-4 w-4" /> Font Explorer &amp; SVG Outlines
         </button>
       </div>
 
@@ -260,7 +260,7 @@ export const TextFontsTool: React.FC = () => {
               value={text}
               onChange={(e) => setText(e.target.value)}
               className="comic-input w-full text-sm"
-              placeholder="Type your comic headline..."
+              placeholder="Type your headline or meme caption..."
             />
 
             <div className="grid grid-cols-2 gap-2">
@@ -287,27 +287,27 @@ export const TextFontsTool: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="text-xs font-extrabold">Font Size: {fontSize}px</label><input type="range" min={20} max={140} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Arch / Curve: {curveRadius}</label><input type="range" min={-100} max={100} value={curveRadius} onChange={(e) => setCurveRadius(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Tracking: {letterSpacing}px</label><input type="range" min={-4} max={24} value={letterSpacing} onChange={(e) => setLetterSpacing(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Line Height: {lineHeight}</label><input type="range" min={0.9} max={2} step={0.05} value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Text Size: {fontSize}px</label><input type="range" min={20} max={140} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Curve / Arch: {curveRadius}</label><input type="range" min={-100} max={100} value={curveRadius} onChange={(e) => setCurveRadius(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Letter Spacing: {letterSpacing}px</label><input type="range" min={-4} max={24} value={letterSpacing} onChange={(e) => setLetterSpacing(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Line Spacing: {lineHeight}</label><input type="range" min={0.9} max={2} step={0.05} value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="pig-slider" /></div>
               <div><label className="text-xs font-extrabold">Inner Outline: {stroke1W}px</label><input type="range" min={0} max={20} value={stroke1W} onChange={(e) => setStroke1W(Number(e.target.value))} className="pig-slider" /></div>
               <div><label className="text-xs font-extrabold">Outer Outline: {stroke2W}px</label><input type="range" min={0} max={16} value={stroke2W} onChange={(e) => setStroke2W(Number(e.target.value))} className="pig-slider" /></div>
             </div>
 
-            <div><label className="text-xs font-extrabold">Hard Comic Shadow: {shadowOffset}px</label><input type="range" min={0} max={22} value={shadowOffset} onChange={(e) => setShadowOffset(Number(e.target.value))} className="pig-slider" /></div>
+            <div><label className="text-xs font-extrabold">Comic Drop Shadow: {shadowOffset}px</label><input type="range" min={0} max={22} value={shadowOffset} onChange={(e) => setShadowOffset(Number(e.target.value))} className="pig-slider" /></div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
-              <label className="flex items-center gap-1">Fill 1 <input type="color" value={fill1} onChange={(e) => setFill1(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
-              <label className="flex items-center gap-1">Fill 2 <input type="color" value={fill2} onChange={(e) => setFill2(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
-              <label className="flex items-center gap-1">Stroke 1 <input type="color" value={stroke1Color} onChange={(e) => setStroke1Color(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
-              <label className="flex items-center gap-1">Stroke 2 <input type="color" value={stroke2Color} onChange={(e) => setStroke2Color(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
+              <label className="flex items-center gap-1">Color 1 <input type="color" value={fill1} onChange={(e) => setFill1(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
+              <label className="flex items-center gap-1">Color 2 <input type="color" value={fill2} onChange={(e) => setFill2(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
+              <label className="flex items-center gap-1">Outline 1 <input type="color" value={stroke1Color} onChange={(e) => setStroke1Color(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
+              <label className="flex items-center gap-1">Outline 2 <input type="color" value={stroke2Color} onChange={(e) => setStroke2Color(e.target.value)} className="h-7 w-9 rounded border-2 border-[#3B1F16]" /></label>
             </div>
 
             <div className="flex flex-wrap gap-3 text-xs font-bold">
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={useGradient} onChange={(e) => setUseGradient(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Gradient Fill</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={useGradient} onChange={(e) => setUseGradient(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Color Blend</label>
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={speechBubble} onChange={(e) => setSpeechBubble(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Speech Bubble</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={transparentBg} onChange={(e) => setTransparentBg(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Transparent BG</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={transparentBg} onChange={(e) => setTransparentBg(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Clear Background</label>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -338,7 +338,7 @@ export const TextFontsTool: React.FC = () => {
             </div>
 
             <button type="button" onClick={exportOverlayPng} className="comic-btn comic-btn-primary w-full py-2.5 text-sm">
-              <Download className="h-4 w-4" /> Export Typography PNG
+              <Download className="h-4 w-4" /> Save Text Graphic PNG
             </button>
           </div>
 
@@ -354,14 +354,14 @@ export const TextFontsTool: React.FC = () => {
           <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-5 sm:flex-row">
             <div>
               <h2 className="font-display text-xl font-extrabold text-[#3B1F16]">
-                Local Font Inspector &amp; SVG Outline Extractor
+                Font Explorer &amp; SVG Letter Saver
               </h2>
               <p className="text-xs font-bold text-[#5C3629] sm:text-sm">
-                Upload any .ttf, .otf, or .woff font to inspect OpenType tables, font metrics, browse glyphs, and export crisp SVG vector outlines!
+                Pick any .ttf, .otf, or .woff font file from your device to peek at every letter, symbol, and detail — and save words as crisp SVG art!
               </p>
             </div>
             <label className="comic-btn comic-btn-primary shrink-0 cursor-pointer text-sm">
-              <Upload className="h-4 w-4" /> Upload .TTF / .OTF / .WOFF
+              <Upload className="h-4 w-4" /> Pick a Font (.TTF / .OTF / .WOFF)
               <input
                 type="file"
                 accept=".ttf,.otf,.woff"
@@ -408,7 +408,7 @@ export const TextFontsTool: React.FC = () => {
 
               {/* Text-to-SVG Vector Outlines */}
               <div className="space-y-3 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF8D6] p-4">
-                <p className="font-display text-sm font-extrabold">Convert Any Text to Pure SVG Vector Paths</p>
+                <p className="font-display text-sm font-extrabold">Turn Any Text Into Crisp SVG Vector Shapes</p>
                 <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
@@ -424,7 +424,7 @@ export const TextFontsTool: React.FC = () => {
                     }}
                     className="comic-btn comic-btn-primary text-xs"
                   >
-                    <Download className="h-3.5 w-3.5" /> Download Text as SVG Outlines
+                    <Download className="h-3.5 w-3.5" /> Save Text as SVG
                   </button>
                 </div>
                 {(() => {
@@ -504,7 +504,7 @@ export const TextFontsTool: React.FC = () => {
             </div>
           ) : (
             <p className="text-center text-sm font-bold text-[#6B4436]">
-              Drop or select any local .ttf, .otf, or .woff font file above to inspect its internals and extract SVG glyphs!
+              Pick any .ttf, .otf, or .woff font file above to see all its characters and save crisp SVG letters!
             </p>
           )}
         </div>

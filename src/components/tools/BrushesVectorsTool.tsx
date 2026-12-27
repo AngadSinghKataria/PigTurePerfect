@@ -397,10 +397,10 @@ export const BrushesVectorsTool: React.FC = () => {
       <div className="comic-card space-y-4 bg-white p-5 lg:col-span-5">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setActiveTool('brush')} className={`comic-btn py-2 text-xs ${activeTool === 'brush' ? 'comic-btn-pink' : 'comic-btn-white'}`}>
-            <Paintbrush className="h-4 w-4" /> Brush Engine
+            <Paintbrush className="h-4 w-4" /> Draw Brushes
           </button>
           <button type="button" onClick={() => setActiveTool('shape')} className={`comic-btn py-2 text-xs ${activeTool === 'shape' ? 'comic-btn-yellow' : 'comic-btn-white'}`}>
-            <Shapes className="h-4 w-4" /> Vector Shapes
+            <Shapes className="h-4 w-4" /> Shapes &amp; Stickers
           </button>
         </div>
 
@@ -446,17 +446,17 @@ export const BrushesVectorsTool: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="text-xs font-extrabold">Size: {size}px</label><input type="range" min={3} max={84} value={size} onChange={(e) => setSize(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Hardness: {hardness}%</label><input type="range" min={0} max={100} value={hardness} onChange={(e) => setHardness(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Opacity: {opacity}%</label><input type="range" min={10} max={100} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Flow: {flow}%</label><input type="range" min={10} max={100} value={flow} onChange={(e) => setFlow(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Spacing: {spacing}px</label><input type="range" min={2} max={50} value={spacing} onChange={(e) => setSpacing(Number(e.target.value))} className="pig-slider" /></div>
-              <div><label className="text-xs font-extrabold">Scatter: {scatter}px</label><input type="range" min={0} max={60} value={scatter} onChange={(e) => setScatter(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Brush Size: {size}px</label><input type="range" min={3} max={84} value={size} onChange={(e) => setSize(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Soft / Hard Edge: {hardness}%</label><input type="range" min={0} max={100} value={hardness} onChange={(e) => setHardness(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">See-Through (Opacity): {opacity}%</label><input type="range" min={10} max={100} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Paint Flow: {flow}%</label><input type="range" min={10} max={100} value={flow} onChange={(e) => setFlow(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Dot Spacing: {spacing}px</label><input type="range" min={2} max={50} value={spacing} onChange={(e) => setSpacing(Number(e.target.value))} className="pig-slider" /></div>
+              <div><label className="text-xs font-extrabold">Spray Scatter: {scatter}px</label><input type="range" min={0} max={60} value={scatter} onChange={(e) => setScatter(Number(e.target.value))} className="pig-slider" /></div>
             </div>
-            <div><label className="text-xs font-extrabold">Size Jitter: {jitter}%</label><input type="range" min={0} max={100} value={jitter} onChange={(e) => setJitter(Number(e.target.value))} className="pig-slider" /></div>
+            <div><label className="text-xs font-extrabold">Random Size (Jitter): {jitter}%</label><input type="range" min={0} max={100} value={jitter} onChange={(e) => setJitter(Number(e.target.value))} className="pig-slider" /></div>
 
             <div>
-              <p className="mb-1 font-display text-xs font-extrabold uppercase text-[#FF5470]">Symmetry &amp; Kaleidoscope</p>
+              <p className="mb-1 font-display text-xs font-extrabold uppercase text-[#FF5470]">Mirror &amp; Kaleidoscope</p>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
@@ -502,11 +502,11 @@ export const BrushesVectorsTool: React.FC = () => {
               <label className="flex items-center gap-1"><input type="checkbox" checked={shapeDashed} onChange={(e) => setShapeDashed(e.target.checked)} className="h-4 w-4 accent-[#FF5470]" /> Dashed</label>
             </div>
             <div>
-              <label className="text-xs font-extrabold">Stroke Width: {shapeStrokeW}px</label>
+              <label className="text-xs font-extrabold">Outline Thickness: {shapeStrokeW}px</label>
               <input type="range" min={0} max={14} value={shapeStrokeW} onChange={(e) => setShapeStrokeW(Number(e.target.value))} className="pig-slider" />
             </div>
             <button type="button" onClick={addShape} className="comic-btn comic-btn-primary w-full py-2 text-xs">
-              + Add Editable Vector Shape to Canvas
+              + Add Shape to Canvas
             </button>
             {selectedShapeId && (
               <button
@@ -531,15 +531,15 @@ export const BrushesVectorsTool: React.FC = () => {
             className={`comic-btn w-full py-2 text-xs ${seamlessMode ? 'comic-btn-green' : 'comic-btn-sky'}`}
           >
             <Grid className="h-4 w-4" />
-            {seamlessMode ? 'Live 3×3 Seamless Pattern: ON' : 'Enable Live 3×3 Seamless Pattern Mode'}
+            {seamlessMode ? 'Repeating Wallpaper Mode: ON' : 'Turn On Repeating Wallpaper Mode (3×3)'}
           </button>
 
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={exportSingleTile} className="comic-btn comic-btn-primary py-2 text-xs">
-              <Download className="h-3.5 w-3.5" /> Export Tile PNG
+              <Download className="h-3.5 w-3.5" /> Save Single Tile
             </button>
             <button type="button" onClick={exportWallpaper} className="comic-btn comic-btn-yellow py-2 text-xs">
-              <Download className="h-3.5 w-3.5" /> Export Wallpaper
+              <Download className="h-3.5 w-3.5" /> Save Wallpaper
             </button>
           </div>
         </div>
@@ -550,7 +550,7 @@ export const BrushesVectorsTool: React.FC = () => {
         <div className="comic-card bg-white p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="font-display text-sm font-extrabold">
-              {activeTool === 'brush' ? 'Paint Canvas (Draws seamlessly across edges in Pattern Mode!)' : 'Drag any Vector Shape to reposition'}
+              {activeTool === 'brush' ? 'Doodle Pad (Lines wrap across edges in Wallpaper Mode!)' : 'Drag any Shape to move it around'}
             </span>
             <div className="flex gap-2">
               <label className="comic-btn comic-btn-white cursor-pointer px-2.5 py-1 text-xs">
@@ -667,7 +667,7 @@ export const BrushesVectorsTool: React.FC = () => {
         {seamlessMode && (
           <div className="comic-card-pink p-4">
             <p className="mb-2 font-display text-sm font-extrabold text-[#3B1F16]">
-              Live 3×3 Seamless Tile Wrap Preview
+              Live 3×3 Repeating Wallpaper Preview
             </p>
             <canvas
               ref={tilePreviewRef}

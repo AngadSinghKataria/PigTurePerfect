@@ -24,12 +24,12 @@ const PRESETS = [
 ];
 
 const ALGORITHMS: Array<{ id: ResampleAlgorithm; label: string; desc: string }> = [
-  { id: 'lanczos3', label: 'Lanczos-3', desc: 'Crisp windowed-sinc kernel — top photographic sharpness' },
-  { id: 'bicubic', label: 'Bicubic (Catmull-Rom)', desc: 'Smooth natural edges for general scaling' },
-  { id: 'progressive', label: 'Progressive Downscale', desc: 'Multi-step halving — razor-sharp thumbnails' },
-  { id: 'edge-upscale', label: 'Edge-Preserving Upscale', desc: 'Lanczos-3 + adaptive Unsharp Mask for enlargements' },
-  { id: 'bilinear', label: 'Bilinear', desc: 'Fast linear interpolation' },
-  { id: 'nearest', label: 'Nearest-Neighbor', desc: 'Zero blur — ideal for pixel art & retro sprites' },
+  { id: 'lanczos3', label: 'Super Sharp Resize (Lanczos-3)', desc: 'Best all-around crispness for everyday photos' },
+  { id: 'bicubic', label: 'Smooth Photo Resize (Bicubic)', desc: 'Soft, natural edges for portraits and graphics' },
+  { id: 'progressive', label: 'Sharp Thumbnail (Multi-Step)', desc: 'Extra crisp when shrinking big photos way down' },
+  { id: 'edge-upscale', label: 'Crisp Enlarge (Sharpened)', desc: 'Makes small photos bigger while keeping edges clear' },
+  { id: 'bilinear', label: 'Fast Smooth (Bilinear)', desc: 'Quick everyday resize for fast previews' },
+  { id: 'nearest', label: 'Chunky Pixel Art (Nearest)', desc: 'Zero blur — keeps retro sprites & pixel art crisp' },
 ];
 
 export const ResizeTool: React.FC = () => {
@@ -168,7 +168,7 @@ export const ResizeTool: React.FC = () => {
   if (!srcCanvas) {
     return (
       <div className="space-y-4">
-        <ImageDropzone onImageLoaded={loadSource} samplePreset="barn-portrait" sampleLabel="Load Portrait Sample" />
+        <ImageDropzone onImageLoaded={loadSource} samplePreset="barn-portrait" sampleLabel="Try Portrait Sample" />
         <div className="flex justify-center">
           <button
             type="button"
@@ -182,7 +182,7 @@ export const ResizeTool: React.FC = () => {
             className="comic-btn comic-btn-sky text-xs"
           >
             <Sparkles className="h-4 w-4" />
-            Or Load 64×64 Pixel Art Pig (Test Nearest-Neighbor 8× Upscale!)
+            Or Try 64×64 Pixel Art Pig (Test Chunky 8× Enlarge!)
           </button>
         </div>
       </div>
@@ -194,20 +194,20 @@ export const ResizeTool: React.FC = () => {
       {/* Controls Panel */}
       <div className="comic-card space-y-5 bg-white p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold text-[#3B1F16]">Resize Controls</h2>
+          <h2 className="font-display text-lg font-extrabold text-[#3B1F16]">Resize Settings</h2>
           <button
             type="button"
             onClick={() => setSrcCanvas(null)}
             className="comic-btn comic-btn-white px-2.5 py-1 text-xs"
           >
-            New Image
+            New Pic
           </button>
         </div>
 
         {/* Unit tabs */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Dimension Units
+            Size Units
           </label>
           <div className="grid grid-cols-4 gap-2">
             {(['px', '%', 'cm', 'in'] as Unit[]).map((u) => (
@@ -263,7 +263,7 @@ export const ResizeTool: React.FC = () => {
 
         {(unit === 'cm' || unit === 'in') && (
           <div>
-            <label className="mb-1 block text-xs font-extrabold">Print DPI: {dpi}</label>
+            <label className="mb-1 block text-xs font-extrabold">Print Sharpness (DPI): {dpi}</label>
             <input
               type="range"
               min={72}
@@ -303,7 +303,7 @@ export const ResizeTool: React.FC = () => {
         {/* Resampling Algorithm */}
         <div>
           <label className="mb-1.5 block font-display text-xs font-extrabold uppercase text-[#FF5470]">
-            Resampling Engine
+            Resize Quality Mode
           </label>
           <div className="space-y-1.5">
             {ALGORITHMS.map((alg) => (
@@ -325,7 +325,7 @@ export const ResizeTool: React.FC = () => {
         {algorithm === 'edge-upscale' && (
           <div>
             <label className="mb-1 block text-xs font-extrabold">
-              Unsharp Mask Edge Crispness: {Math.round(sharpenAmount * 100)}%
+              Extra Edge Sharpness: {Math.round(sharpenAmount * 100)}%
             </label>
             <input
               type="range"
@@ -373,7 +373,7 @@ export const ResizeTool: React.FC = () => {
             className="comic-btn comic-btn-primary w-full py-2.5 text-sm"
           >
             <Download className="h-4 w-4" />
-            Download Resized ({targetPxW}×{targetPxH} • {formatBytes(outBytes)})
+            Save Resized Pic ({targetPxW}×{targetPxH} • {formatBytes(outBytes)})
           </button>
         </div>
       </div>
@@ -383,17 +383,17 @@ export const ResizeTool: React.FC = () => {
         <div className="comic-card bg-white p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
             <span className="rounded-full border-2 border-[#3B1F16] bg-[#FFF0F6] px-3 py-1">
-              Original: {srcCanvas.width} × {srcCanvas.height} px
+              Before: {srcCanvas.width} × {srcCanvas.height} px
             </span>
             <span className="rounded-full border-2 border-[#3B1F16] bg-[#57CC99] px-3 py-1">
-              Output: {targetPxW} × {targetPxH} px {processing ? '(Computing...)' : ''}
+              New Size: {targetPxW} × {targetPxH} px {processing ? '(Updating...)' : ''}
             </span>
             <button
               type="button"
               onClick={runResize}
               className="comic-btn comic-btn-white px-2.5 py-1 text-[11px]"
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Recompute
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
           </div>
 
@@ -418,7 +418,7 @@ export const ResizeTool: React.FC = () => {
               />
             )}
             <span className="pointer-events-none absolute bottom-2 right-2 rounded-full border-2 border-[#3B1F16] bg-[#FFD23F] px-2.5 py-0.5 text-[11px] font-extrabold">
-              Hover image for {loupeZoom}× Before/After Loupe
+              Hover pic to zoom in {loupeZoom}×
             </span>
           </div>
         </div>
@@ -428,7 +428,7 @@ export const ResizeTool: React.FC = () => {
           <div className="mb-2 flex items-center justify-between">
             <p className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#3B1F16]">
               <ZoomIn className="h-4 w-4 text-[#FF5470]" />
-              Before / After Detail Loupe ({loupeZoom}×)
+              Close-Up Detail Zoom ({loupeZoom}×)
             </p>
             <div className="flex items-center gap-2 text-xs font-bold">
               <span>Zoom:</span>
@@ -449,7 +449,7 @@ export const ResizeTool: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="text-center">
-              <p className="mb-1 text-[11px] font-extrabold uppercase text-[#6B4436]">Original Source</p>
+              <p className="mb-1 text-[11px] font-extrabold uppercase text-[#6B4436]">Original Pic</p>
               <canvas
                 ref={beforeLoupeRef}
                 width={220}
@@ -459,7 +459,7 @@ export const ResizeTool: React.FC = () => {
             </div>
             <div className="text-center">
               <p className="mb-1 text-[11px] font-extrabold uppercase text-[#FF5470]">
-                Resized ({algorithm})
+                Resized Preview
               </p>
               <canvas
                 ref={afterLoupeRef}

@@ -5,7 +5,7 @@ interface PigSpinnerProps {
   progress?: number; // 0..100
 }
 
-export const PigSpinner: React.FC<PigSpinnerProps> = ({ label = 'Oinking pixels locally...', progress }) => {
+export const PigSpinner: React.FC<PigSpinnerProps> = ({ label = 'Working our piggy magic right on your device...', progress }) => {
   return (
     <div className="flex flex-col items-center justify-center gap-3 p-4">
       <div className="relative flex h-14 w-14 items-center justify-center">

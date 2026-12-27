@@ -6,15 +6,16 @@ export const GET: APIRoute = () => {
   const lines = [
     '# PigTure Perfect',
     '',
-    '> PigTure Perfect is a free, 100% client-side, zero-backend browser image editing studio and 16-tool creative suite hosted on GitHub Pages. All pixel processing runs locally inside the user’s web browser with zero server uploads.',
+    '> PigTure Perfect (a project by the Frolicking Piggy team) is a free, beginner-friendly, 100% private browser photo editor and 16-tool creative studio. Every edit runs locally on your own device — your pics never leave your browser, with zero uploads, zero sign-ups, and zero watermarks.',
     '',
-    '## Privacy & Architecture',
-    '- Zero image uploads: all tools execute locally via HTML5 Canvas, TypeScript, WebAssembly, and local APIs.',
-    '- No login, no paywall, no output watermarks.',
-    '- Pro local encoders: Layered PSD (ag-psd), TIFF (UTIF), PDF (jsPDF), GIF (gifenc), PNG quantization (UPNG), SVG vector trace, WebM video (MediaRecorder), and Font inspection (opentype.js).',
+    '## Privacy & Capabilities',
+    '- 100% private on your device: all tools run locally in your browser via HTML5 Canvas, TypeScript, and WebAssembly with zero server uploads.',
+    '- Free forever: no login, no subscription, no file limits, and no watermarks added to your saved pictures.',
+    '- Everyday tasks answered in seconds: remove photo backgrounds free without uploading, blur faces or add pig stickers, shrink photos to exact KB sizes for Discord/email/forms, convert PNG/JPG/WebP/GIF/PDF/PSD/TIFF/SVG/ICO, erase photobombers & watermarks, fix tilted receipts/whiteboards, add curved meme text & movie `.cube` filters, split 3×3 Instagram grids, and make looping GIFs or WebM slideshow videos.',
+    '- Under the hood: Lanczos-3 & Catmull-Rom Bicubic resampling, 3×3 projective homography deskewing, Telea Fast Marching & Patch Exemplar inpainting, UPNG PNG quantization + target-KB binary search, MediaPipe BlazeFace local face detection, @imgly local AI cutout, ag-psd layered PSD export, UTIF TIFF, jsPDF, gifenc GIF, MediaRecorder WebM video, and opentype.js font inspection.',
     '',
     '## Pages & Tools',
-    `- [Home Hub](${absoluteUrl('')}): Quick drag-and-drop launcher and directory of all 16 local image editing tools.`,
+    `- [Home Hub](${absoluteUrl('')}): Quick drag-and-drop photo launcher and friendly directory of all 16 free private image tools.`,
     ...TOOLS.map(
       (t) => `- [${t.name}](${absoluteUrl(`${t.slug}/`)}): ${t.quickAnswer}`
     ),

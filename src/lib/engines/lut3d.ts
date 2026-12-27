@@ -176,10 +176,10 @@ export interface BuiltinLUTPreset {
 export const BUILTIN_LUTS: BuiltinLUTPreset[] = [
   {
     id: 'none',
-    name: 'Original (Identity)',
-    category: 'Neutral',
+    name: 'Original (No Filter)',
+    category: 'Original',
     swatch: ['#FFE4EE', '#FFFFFF'],
-    build: () => buildProceduralLUT('Identity', (r, g, b) => [r, g, b]),
+    build: () => buildProceduralLUT('Original', (r, g, b) => [r, g, b]),
   },
   {
     id: 'teal-orange',

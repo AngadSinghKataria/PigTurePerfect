@@ -210,7 +210,7 @@ export const StudioEditor: React.FC = () => {
   const [zoom, setZoom] = useState(1);
   const [showGrid, setShowGrid] = useState(false);
   const [showBefore, setShowBefore] = useState(false);
-  const [status, setStatus] = useState('PigTure Studio ready! Add layers, paint masks, or select tools on the left.');
+  const [status, setStatus] = useState('PigTure Studio is ready! Add photos, text, shapes, or pick a tool on the left.');
   const [subjectBusy, setSubjectBusy] = useState(false);
 
   const historyRef = useRef<StudioLayer[][]>([]);
@@ -323,7 +323,7 @@ export const StudioEditor: React.FC = () => {
     const layer = createImageLayer(c, name);
     commitLayers((prev) => [...prev, layer]);
     setActiveLayerId(layer.id);
-    setStatus(`Imported "${name}" as a full-resolution non-destructive layer!`);
+    setStatus(`Added "${name}" as its own layer — your original stays safe!`);
   });
 
   const activeLayer = layers.find((l) => l.id === activeLayerId) ?? layers[layers.length - 1] ?? null;
@@ -689,7 +689,7 @@ export const StudioEditor: React.FC = () => {
     }
     mctx.putImageData(img, 0, 0);
     updateActiveLayer({ maskCanvas: mc }, true);
-    setStatus(`Converted active selection into a non-destructive Layer Mask on "${activeLayer.name}"!`);
+    setStatus(`Turned your selection into a Hide/Reveal mask on "${activeLayer.name}"!`);
   };
 
   const invertActiveMask = () => {
@@ -776,12 +776,12 @@ export const StudioEditor: React.FC = () => {
       draggingRef.current = { type: 'lasso', startX: pt.x, startY: pt.y, origX: 0, origY: 0, points: [pt] };
     } else if (activeTool === 'sel-poly' || activeTool === 'sel-pen') {
       setPolyPoints((prev) => [...prev, pt]);
-      setStatus(`Added ${activeTool === 'sel-pen' ? 'Bezier' : 'Polygon'} anchor (${polyPoints.length + 1}). Click "Close Path → Selection" when done!`);
+      setStatus(`Added point #${polyPoints.length + 1}. Click "Turn Shape Into Cutout" when done!`);
     } else if (activeTool === 'sel-wand' && compositeCanvasRef.current) {
       const bmp = canvasToBitmap(compositeCanvasRef.current);
       const mask = buildMagicWandSelection(bmp, pt.x, pt.y, wandTolerance, wandContiguous);
       applyNewSelection(mask);
-      setStatus(`Magic Wand selected color region at (${pt.x}, ${pt.y}).`);
+      setStatus('Magic Wand picked that matching color area!');
     }
   };
 
@@ -846,10 +846,10 @@ export const StudioEditor: React.FC = () => {
       }
       mctx.putImageData(img, 0, 0);
       updateActiveLayer({ maskCanvas: mc }, true);
-      setStatus('Converted Bezier/Path directly into a Layer Mask!');
+      setStatus('Turned your shape into a Hide/Reveal mask!');
     } else {
       applyNewSelection(mask);
-      setStatus('Converted Path into active marching-ants selection!');
+      setStatus('Your shape is now selected!');
     }
     setPolyPoints([]);
   };
@@ -857,20 +857,20 @@ export const StudioEditor: React.FC = () => {
   const runSubjectSelect = async () => {
     if (!compositeCanvasRef.current || subjectBusy) return;
     setSubjectBusy(true);
-    setStatus('Running local Studio AI subject selection...');
+    setStatus('Finding your main subject right on your device...');
     try {
       const bmp = canvasToBitmap(compositeCanvasRef.current);
       const res = await buildAiSubjectSelection(compositeCanvasRef.current, bmp, {
         quality: 'studio',
-        onProgress: (pct, msg) => setStatus(`Select Subject (${pct}%): ${msg}`),
+        onProgress: (pct, msg) => setStatus(`Finding Subject (${pct}%): ${msg}`),
       });
       applyNewSelection(res.selection);
-      setStatus(`AI Select Subject complete! ${res.note}`);
+      setStatus(`Found & selected your subject! ${res.note}`);
     } catch (err) {
       setStatus(
         err instanceof Error
-          ? `AI Select Subject failed: ${err.message}`
-          : 'AI Select Subject could not load the local model. Try Magic Wand or retry when online.'
+          ? `Couldn't run Select Subject: ${err.message}`
+          : 'Couldn’t load the on-device AI model right now. Try Magic Wand or retry when online!'
       );
     } finally {
       setSubjectBusy(false);
@@ -994,18 +994,18 @@ export const StudioEditor: React.FC = () => {
     const layer = createImageLayer(c, file.name);
     commitLayers((prev) => [...prev, layer]);
     setActiveLayerId(layer.id);
-    setStatus(`Added full-resolution image layer "${file.name}" (${c.width}×${c.height}px)!`);
+    setStatus(`Added "${file.name}" as a new photo layer (${c.width}×${c.height}px)!`);
   };
 
   const flattenLayers = () => {
     if (!compositeCanvasRef.current) return;
     const flat = cloneCanvas(compositeCanvasRef.current)!;
-    const single = createImageLayer(flat, 'Flattened Composite');
+    const single = createImageLayer(flat, 'Combined Image');
     single.scaleX = 1;
     single.scaleY = 1;
     commitLayers(() => [single]);
     setActiveLayerId(single.id);
-    setStatus('Flattened all visible layers into a single composite image layer.');
+    setStatus('Combined all visible layers into one single picture!');
   };
 
   const undo = () => {
@@ -1049,7 +1049,7 @@ export const StudioEditor: React.FC = () => {
       const bytes = encodePsd(DOC_W, DOC_H, canvasToBitmap(comp), psdLayers);
       downloadBlob(bytesToBlob(bytes, 'image/vnd.adobe.photoshop'), 'pigture-studio-layered.psd');
     }
-    setStatus(`Exported ${fmt.toUpperCase()} locally!`);
+    setStatus(`Saved ${fmt.toUpperCase()} right to your device!`);
   };
 
   const saveProjectJson = () => {
@@ -1066,7 +1066,7 @@ export const StudioEditor: React.FC = () => {
     };
     const blob = new Blob([JSON.stringify(serialized)], { type: 'application/json' });
     downloadBlob(blob, 'project.pigture.json');
-    setStatus('Saved reusable .pigture.json project file!');
+    setStatus('Saved your project (.pigture.json) so you can keep editing later!');
   };
 
   const loadProjectJson = async (file: File) => {
@@ -1108,7 +1108,7 @@ export const StudioEditor: React.FC = () => {
       <div className="comic-card flex flex-wrap items-center justify-between gap-2 bg-white p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="comic-btn comic-btn-primary cursor-pointer px-3 py-1.5 text-xs">
-            <Upload className="h-3.5 w-3.5" /> Add Image Layer
+            <Upload className="h-3.5 w-3.5" /> Add Photo Layer
             <input
               type="file"
               accept="image/*"
@@ -1143,11 +1143,11 @@ export const StudioEditor: React.FC = () => {
 
         {/* Project Save/Load + Multi-Format Export */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={saveProjectJson} className="comic-btn comic-btn-white px-2.5 py-1.5 text-xs">
-            <Save className="h-3.5 w-3.5" /> .pigture.json
+          <button type="button" onClick={saveProjectJson} className="comic-btn comic-btn-white px-2.5 py-1.5 text-xs" title="Save editable project file (.pigture.json)">
+            <Save className="h-3.5 w-3.5" /> Save Project
           </button>
-          <label className="comic-btn comic-btn-white cursor-pointer px-2.5 py-1.5 text-xs">
-            <FolderOpen className="h-3.5 w-3.5" /> Load
+          <label className="comic-btn comic-btn-white cursor-pointer px-2.5 py-1.5 text-xs" title="Open a saved .pigture.json project">
+            <FolderOpen className="h-3.5 w-3.5" /> Open
             <input
               type="file"
               accept=".json"
@@ -1176,24 +1176,25 @@ export const StudioEditor: React.FC = () => {
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Left Tool Dock */}
         <div className="comic-card space-y-3 bg-white p-3 lg:col-span-2">
-          <p className="font-display text-xs font-extrabold uppercase text-[#FF5470]">Studio Tools</p>
+          <p className="font-display text-xs font-extrabold uppercase text-[#FF5470]">Tools</p>
           <div className="grid grid-cols-3 gap-1.5 lg:grid-cols-2">
             {(
               [
-                ['move', 'Move', Move],
-                ['perspective', '4-Pt Warp', Grid],
-                ['mask-paint', 'Mask Brush', Paintbrush],
-                ['sel-rect', 'Rect Sel', Square],
-                ['sel-ellipse', 'Ellipse', Circle],
-                ['sel-lasso', 'Lasso', Lasso],
-                ['sel-poly', 'Poly Sel', PenTool],
-                ['sel-pen', 'Bezier Pen', PenTool],
-                ['sel-wand', 'Magic Wand', Wand2],
+                ['move', 'Move', Move, 'Drag and move the active layer'],
+                ['perspective', '3D Tilt', Grid, 'Drag 4 corners to bend a photo into 3D'],
+                ['mask-paint', 'Hide Brush', Paintbrush, 'Paint to hide or reveal parts of a layer'],
+                ['sel-rect', 'Box Cutout', Square, 'Select a rectangle area'],
+                ['sel-ellipse', 'Oval Cutout', Circle, 'Select a circle or oval area'],
+                ['sel-lasso', 'Free Lasso', Lasso, 'Draw freely around anything to select it'],
+                ['sel-poly', 'Shape Cutout', PenTool, 'Click points to trace a straight-edge shape'],
+                ['sel-pen', 'Curve Pen', PenTool, 'Click points to trace smooth curved shapes'],
+                ['sel-wand', 'Magic Wand', Wand2, 'Click any color to select matching areas'],
               ] as const
-            ).map(([id, lbl, Icon]) => (
+            ).map(([id, lbl, Icon, tip]) => (
               <button
                 key={id}
                 type="button"
+                title={tip}
                 onClick={() => setActiveTool(id)}
                 className={`flex flex-col items-center justify-center rounded-xl border-2 border-[#3B1F16] p-2 text-[10px] font-extrabold ${
                   activeTool === id ? 'bg-[#FFD23F] shadow-[2px_2px_0_#3B1F16]' : 'bg-[#FFF9F2] hover:bg-[#FFF0F6]'
@@ -1211,44 +1212,50 @@ export const StudioEditor: React.FC = () => {
 
           {/* Selection Options */}
           <div className="space-y-2 border-t-2 border-[#3B1F16]/15 pt-2 text-[11px]">
-            <p className="font-display font-extrabold text-[#3B1F16]">Selection Mode</p>
+            <p className="font-display font-extrabold text-[#3B1F16]">Cutout Mode</p>
             <div className="grid grid-cols-3 gap-1">
-              {(['replace', 'add', 'subtract'] as SelectionCombineMode[]).map((m) => (
+              {(
+                [
+                  ['replace', 'New'],
+                  ['add', '+ Add'],
+                  ['subtract', '- Cut'],
+                ] as const
+              ).map(([m, lbl]) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setSelCombine(m)}
-                  className={`rounded-lg border border-[#3B1F16] py-0.5 text-[10px] font-bold capitalize ${
+                  className={`rounded-lg border border-[#3B1F16] py-0.5 text-[10px] font-bold ${
                     selCombine === m ? 'bg-[#FF85B3]' : 'bg-white'
                   }`}
                 >
-                  {m.slice(0, 3)}
+                  {lbl}
                 </button>
               ))}
             </div>
             <div>
-              <label className="font-bold">Feather: {selFeather}px</label>
+              <label className="font-bold">Soft Edges (Feather): {selFeather}px</label>
               <input type="range" min={0} max={16} value={selFeather} onChange={(e) => setSelFeather(Number(e.target.value))} className="pig-slider" />
             </div>
             {activeTool === 'sel-wand' && (
               <>
                 <div>
-                  <label className="font-bold">Tolerance: {wandTolerance}%</label>
+                  <label className="font-bold">Color Match: {wandTolerance}%</label>
                   <input type="range" min={5} max={80} value={wandTolerance} onChange={(e) => setWandTolerance(Number(e.target.value))} className="pig-slider" />
                 </div>
                 <label className="flex items-center gap-1 font-bold">
                   <input type="checkbox" checked={wandContiguous} onChange={(e) => setWandContiguous(e.target.checked)} className="accent-[#FF5470]" />
-                  Contiguous
+                  Connected Area Only
                 </label>
               </>
             )}
             {polyPoints.length >= 3 && (
               <div className="space-y-1">
                 <button type="button" onClick={() => closePolyPath(false)} className="comic-btn comic-btn-yellow w-full py-1 text-[10px]">
-                  Close Path → Selection
+                  Turn Shape Into Cutout
                 </button>
                 <button type="button" onClick={() => closePolyPath(true)} className="comic-btn comic-btn-pink w-full py-1 text-[10px]">
-                  Close Path → Mask
+                  Turn Shape Into Mask
                 </button>
               </div>
             )}
@@ -1257,13 +1264,13 @@ export const StudioEditor: React.FC = () => {
                 Select All
               </button>
               <button type="button" onClick={() => setSelection(null)} className="rounded-lg border border-[#3B1F16] bg-white py-1 text-[10px] font-bold">
-                Deselect
+                Clear
               </button>
               <button type="button" onClick={() => selection && setSelection(invertSelection(selection))} className="rounded-lg border border-[#3B1F16] bg-white py-1 text-[10px] font-bold">
-                Invert Sel
+                Flip Cutout
               </button>
               <button type="button" onClick={applySelectionToLayerMask} disabled={!selection} className="rounded-lg border border-[#3B1F16] bg-[#57CC99] py-1 text-[10px] font-extrabold">
-                Sel → Mask
+                Cutout → Mask
               </button>
             </div>
           </div>
@@ -1302,10 +1309,10 @@ export const StudioEditor: React.FC = () => {
         <div className="comic-card flex flex-col gap-3 bg-white p-3.5 lg:col-span-4">
           <div className="flex items-center justify-between">
             <p className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-              <Layers className="h-4 w-4 text-[#FF5470]" /> Layer Stack ({layers.length})
+              <Layers className="h-4 w-4 text-[#FF5470]" /> Layers ({layers.length})
             </p>
-            <button type="button" onClick={flattenLayers} className="rounded-lg border-2 border-[#3B1F16] bg-[#FFF9F2] px-2 py-0.5 text-[11px] font-extrabold hover:bg-[#FFD23F]">
-              Flatten
+            <button type="button" onClick={flattenLayers} className="rounded-lg border-2 border-[#3B1F16] bg-[#FFF9F2] px-2 py-0.5 text-[11px] font-extrabold hover:bg-[#FFD23F]" title="Merge all visible layers into one photo">
+              Merge All
             </button>
           </div>
 
@@ -1313,7 +1320,7 @@ export const StudioEditor: React.FC = () => {
           <div className="grid grid-cols-4 gap-1">
             {(
               [
-                ['adjustment', '+ Adj'],
+                ['adjustment', '+ Glow'],
                 ['shape', '+ Shape'],
                 ['text', '+ Text'],
                 ['pattern', '+ Fill'],
@@ -1444,7 +1451,7 @@ export const StudioEditor: React.FC = () => {
                   ))}
                 </select>
                 <div>
-                  <label className="text-[11px] font-extrabold">Opacity: {activeLayer.opacity}%</label>
+                  <label className="text-[11px] font-extrabold">See-Through (Opacity): {activeLayer.opacity}%</label>
                   <input type="range" min={0} max={100} value={activeLayer.opacity} onChange={(e) => updateActiveLayer({ opacity: Number(e.target.value) })} className="pig-slider" />
                 </div>
               </div>
@@ -1452,10 +1459,10 @@ export const StudioEditor: React.FC = () => {
               {/* Layer Mask & Vector Mask Controls */}
               <div className="space-y-2 rounded-xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-display font-extrabold">Layer &amp; Vector Masks</span>
+                  <span className="font-display font-extrabold">Hide / Shape Cutout Mask</span>
                   <label className="flex items-center gap-1 text-[10px] font-bold">
                     <input type="checkbox" checked={showMaskOverlay} onChange={(e) => setShowMaskOverlay(e.target.checked)} className="accent-[#FF5470]" />
-                    Preview Mask
+                    Show Pink Mask
                   </label>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -1474,24 +1481,24 @@ export const StudioEditor: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
                   <button type="button" onClick={() => { setActiveTool('mask-paint'); setMaskBrushVal(0); }} className={`rounded-lg border border-[#3B1F16] px-2 py-0.5 text-[10px] font-bold ${activeTool === 'mask-paint' && maskBrushVal === 0 ? 'bg-[#3B1F16] text-white' : 'bg-white'}`}>
-                    Hide (Black)
+                    Hide (Erase)
                   </button>
                   <button type="button" onClick={() => { setActiveTool('mask-paint'); setMaskBrushVal(128); }} className={`rounded-lg border border-[#3B1F16] px-2 py-0.5 text-[10px] font-bold ${activeTool === 'mask-paint' && maskBrushVal === 128 ? 'bg-gray-500 text-white' : 'bg-white'}`}>
-                    50% Gray
+                    Half-Fade
                   </button>
                   <button type="button" onClick={() => { setActiveTool('mask-paint'); setMaskBrushVal(255); }} className={`rounded-lg border border-[#3B1F16] px-2 py-0.5 text-[10px] font-bold ${activeTool === 'mask-paint' && maskBrushVal === 255 ? 'bg-[#57CC99]' : 'bg-white'}`}>
-                    Reveal (White)
+                    Bring Back
                   </button>
                   <button type="button" onClick={invertActiveMask} className="rounded-lg border border-[#3B1F16] bg-white px-2 py-0.5 text-[10px] font-bold">
-                    Invert
+                    Flip Mask
                   </button>
                   <button type="button" onClick={featherActiveMask} className="rounded-lg border border-[#3B1F16] bg-white px-2 py-0.5 text-[10px] font-bold">
-                    Feather
+                    Soft Edge
                   </button>
                 </div>
                 {activeTool === 'mask-paint' && (
                   <div>
-                    <label className="text-[10px] font-bold">Mask Brush Size: {maskBrushSize}px</label>
+                    <label className="text-[10px] font-bold">Brush Size: {maskBrushSize}px</label>
                     <input type="range" min={8} max={100} value={maskBrushSize} onChange={(e) => setMaskBrushSize(Number(e.target.value))} className="pig-slider" />
                   </div>
                 )}
@@ -1501,10 +1508,10 @@ export const StudioEditor: React.FC = () => {
               {activeLayer.kind !== 'adjustment' && activeLayer.kind !== 'pattern' && (
                 <div className="space-y-1.5 rounded-xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-display font-extrabold">Transform &amp; Warp</span>
+                    <span className="font-display font-extrabold">Size, Spin &amp; 3D Tilt</span>
                     <div className="flex gap-1">
-                      <button type="button" onClick={() => updateActiveLayer({ flipH: !activeLayer.flipH }, true)} className="rounded border border-[#3B1F16] bg-white p-1" title="Flip H"><FlipHorizontal className="h-3 w-3" /></button>
-                      <button type="button" onClick={() => updateActiveLayer({ flipV: !activeLayer.flipV }, true)} className="rounded border border-[#3B1F16] bg-white p-1" title="Flip V"><FlipVertical className="h-3 w-3" /></button>
+                      <button type="button" onClick={() => updateActiveLayer({ flipH: !activeLayer.flipH }, true)} className="rounded border border-[#3B1F16] bg-white p-1" title="Flip Left/Right"><FlipHorizontal className="h-3 w-3" /></button>
+                      <button type="button" onClick={() => updateActiveLayer({ flipV: !activeLayer.flipV }, true)} className="rounded border border-[#3B1F16] bg-white p-1" title="Flip Up/Down"><FlipVertical className="h-3 w-3" /></button>
                       {activeLayer.kind === 'image' && (
                         <button
                           type="button"
@@ -1515,14 +1522,14 @@ export const StudioEditor: React.FC = () => {
                           }}
                           className={`rounded border border-[#3B1F16] px-1.5 text-[10px] font-extrabold ${activeLayer.warpEnabled ? 'bg-[#FFD23F]' : 'bg-white'}`}
                         >
-                          4-Pt Warp
+                          3D Tilt
                         </button>
                       )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div><label className="text-[10px] font-bold">Scale: {Math.round(activeLayer.scaleX * 100)}%</label><input type="range" min={0.15} max={2.5} step={0.05} value={activeLayer.scaleX} onChange={(e) => updateActiveLayer({ scaleX: Number(e.target.value), scaleY: Number(e.target.value) })} className="pig-slider" /></div>
-                    <div><label className="text-[10px] font-bold">Rotate: {activeLayer.rotation}°</label><input type="range" min={-180} max={180} value={activeLayer.rotation} onChange={(e) => updateActiveLayer({ rotation: Number(e.target.value) })} className="pig-slider" /></div>
+                    <div><label className="text-[10px] font-bold">Size: {Math.round(activeLayer.scaleX * 100)}%</label><input type="range" min={0.15} max={2.5} step={0.05} value={activeLayer.scaleX} onChange={(e) => updateActiveLayer({ scaleX: Number(e.target.value), scaleY: Number(e.target.value) })} className="pig-slider" /></div>
+                    <div><label className="text-[10px] font-bold">Spin: {activeLayer.rotation}°</label><input type="range" min={-180} max={180} value={activeLayer.rotation} onChange={(e) => updateActiveLayer({ rotation: Number(e.target.value) })} className="pig-slider" /></div>
                   </div>
                 </div>
               )}
@@ -1530,11 +1537,11 @@ export const StudioEditor: React.FC = () => {
               {/* Layer-kind specific controls */}
               {activeLayer.kind === 'adjustment' && (
                 <div className="space-y-1.5 rounded-xl border-2 border-[#3B1F16] bg-[#FFF8D6] p-2.5">
-                  <p className="font-display font-extrabold">Adjustment Layer Sliders</p>
+                  <p className="font-display font-extrabold">Color Glow-Up Sliders</p>
                   <div><label className="text-[10px] font-bold">Brightness: {activeLayer.adjBrightness}%</label><input type="range" min={40} max={180} value={activeLayer.adjBrightness ?? 100} onChange={(e) => updateActiveLayer({ adjBrightness: Number(e.target.value) })} className="pig-slider" /></div>
                   <div><label className="text-[10px] font-bold">Contrast: {activeLayer.adjContrast}%</label><input type="range" min={40} max={200} value={activeLayer.adjContrast ?? 100} onChange={(e) => updateActiveLayer({ adjContrast: Number(e.target.value) })} className="pig-slider" /></div>
-                  <div><label className="text-[10px] font-bold">Saturation: {activeLayer.adjSaturation}%</label><input type="range" min={0} max={220} value={activeLayer.adjSaturation ?? 100} onChange={(e) => updateActiveLayer({ adjSaturation: Number(e.target.value) })} className="pig-slider" /></div>
-                  <div><label className="text-[10px] font-bold">Hue Shift: {activeLayer.adjHue}°</label><input type="range" min={-180} max={180} value={activeLayer.adjHue ?? 0} onChange={(e) => updateActiveLayer({ adjHue: Number(e.target.value) })} className="pig-slider" /></div>
+                  <div><label className="text-[10px] font-bold">Color Pop (Sat): {activeLayer.adjSaturation}%</label><input type="range" min={0} max={220} value={activeLayer.adjSaturation ?? 100} onChange={(e) => updateActiveLayer({ adjSaturation: Number(e.target.value) })} className="pig-slider" /></div>
+                  <div><label className="text-[10px] font-bold">Color Shift (Hue): {activeLayer.adjHue}°</label><input type="range" min={-180} max={180} value={activeLayer.adjHue ?? 0} onChange={(e) => updateActiveLayer({ adjHue: Number(e.target.value) })} className="pig-slider" /></div>
                   <div><label className="text-[10px] font-bold">Soft Blur: {activeLayer.adjBlur}px</label><input type="range" min={0} max={12} value={activeLayer.adjBlur ?? 0} onChange={(e) => updateActiveLayer({ adjBlur: Number(e.target.value) })} className="pig-slider" /></div>
                 </div>
               )}
