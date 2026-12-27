@@ -334,5 +334,38 @@ function renderVariantProps(variant: PigVariant) {
           <rect x="56" y="47" width="88" height="8" rx="4" fill="#3B1F16" />
         </g>
       );
+
+    case 'svg-optimizer':
+      return (
+        <g>
+          {/* Tidy bandana cap */}
+          <path d="M58 55 Q100 22 142 55 Z" fill="#A78BFA" stroke="#3B1F16" strokeWidth="3.5" />
+          <circle cx="100" cy="41" r="5" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          {/* Feather duster on left */}
+          <line x1="34" y1="158" x2="54" y2="128" stroke="#D97706" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="32" cy="122" r="10" fill="#57CC99" stroke="#3B1F16" strokeWidth="2.5" />
+          <circle cx="44" cy="116" r="10" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <circle cx="52" cy="126" r="9" fill="#38BDF8" stroke="#3B1F16" strokeWidth="2.5" />
+          {/* Crisp golden vector pen nib on right */}
+          <path d="M156 106 L180 124 L166 154 L144 138 Z" fill="#FFD23F" stroke="#3B1F16" strokeWidth="3" strokeLinejoin="round" />
+          <circle cx="161" cy="131" r="4" fill="#3B1F16" />
+          <line x1="168" y1="120" x2="180" y2="124" stroke="#3B1F16" strokeWidth="2.5" />
+        </g>
+      );
+
+    case 'srcset-blurhash':
+      return (
+        <g>
+          {/* Dev Headphones */}
+          <path d="M52 86 C52 38, 148 38, 148 86" stroke="#3B1F16" strokeWidth="6" fill="none" strokeLinecap="round" />
+          <rect x="42" y="74" width="14" height="26" rx="7" fill="#38BDF8" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="144" y="74" width="14" height="26" rx="7" fill="#38BDF8" stroke="#3B1F16" strokeWidth="3" />
+          {/* Stacked S / M / L Responsive Screens */}
+          <rect x="132" y="114" width="48" height="32" rx="5" fill="#38BDF8" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="140" y="122" width="32" height="28" rx="4" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <rect x="150" y="132" width="18" height="24" rx="4" fill="#FF5470" stroke="#3B1F16" strokeWidth="2.5" />
+          <circle cx="159" cy="151" r="2" fill="#FFF9F2" />
+        </g>
+      );
   }
 }
