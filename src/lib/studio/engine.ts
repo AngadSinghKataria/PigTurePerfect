@@ -131,6 +131,21 @@ import {
   type SpacingIndicator,
 } from './guides/snapping';
 import { LAYER_STYLE_PRESETS } from './compositor/layerStyleShaders';
+import {
+  applyNumericHudEdit,
+  flipTransformAroundPivot,
+  getLayerBaseSize,
+  rotateTransform90,
+  setTransformPivot,
+} from './transform/freeTransform';
+import {
+  computeAutoMeshTangents,
+  createIdentityMeshGrid,
+  createIdentityPerspectivePoints,
+  generateWarpPreset,
+  getMeshGridDims,
+} from './transform/meshWarp';
+import type { LayerTransform, WarpPresetId } from './types';
 import type { ModifySelectionOp } from './worker/protocol';
 import { StudioWorkerClient, WorkerCancelledError } from './worker/workerClient';
 import {
@@ -209,6 +224,11 @@ export interface StudioUISnapshot {
   blendIfModalLayerId: string | null;
   hasCopiedStyle: boolean;
   cropDraft: CropStraightenDraft | null;
+  freeTransformActive: boolean;
+  freeTransformLayerId: string | null;
+  showWarpTangents: boolean;
+  activeWarpKnotIdx: number;
+  liquifyModalOpen: boolean;
   commandPaletteOpen: boolean;
   newDocModalOpen: boolean;
   resizeCanvasModalOpen: boolean;
@@ -368,6 +388,12 @@ export class StudioEngine {
   private blendIfModalLayerId: string | null = null;
   private copiedLayerStyle: LayerStylesConfig | null = null;
   private cropDraft: CropStraightenDraft | null = null;
+  private freeTransformActive = false;
+  private freeTransformLayerId: string | null = null;
+  private freeTransformStartDoc: StudioDocument | null = null;
+  private showWarpTangents = true;
+  private activeWarpKnotIdx = 4;
+  private liquifyModalOpen = false;
 
   private commandPaletteOpen = false;
   private newDocModalOpen = false;
@@ -669,6 +695,11 @@ export class StudioEngine {
       blendIfModalLayerId: this.blendIfModalLayerId,
       hasCopiedStyle: this.copiedLayerStyle !== null,
       cropDraft: this.cropDraft ? { ...this.cropDraft } : null,
+      freeTransformActive: this.freeTransformActive,
+      freeTransformLayerId: this.freeTransformLayerId,
+      showWarpTangents: this.showWarpTangents,
+      activeWarpKnotIdx: this.activeWarpKnotIdx,
+      liquifyModalOpen: this.liquifyModalOpen,
       commandPaletteOpen: this.commandPaletteOpen,
       newDocModalOpen: this.newDocModalOpen,
       resizeCanvasModalOpen: this.resizeCanvasModalOpen,
@@ -1259,6 +1290,18 @@ export class StudioEngine {
   // --- Tool & Selection Configuration ---
 
   public selectTool(tool: ToolId): void {
+    if (tool === 'liquify') {
+      if (this.freeTransformActive) this.commitFreeTransform();
+      this.setLiquifyModalOpen(true);
+      return;
+    }
+    if (tool === 'free-transform') {
+      this.startFreeTransform();
+      return;
+    }
+    if (this.freeTransformActive) {
+      this.commitFreeTransform();
+    }
     if (this.activeTool === 'crop' && tool !== 'crop') {
       this.cropDraft = null;
     }
@@ -1271,9 +1314,12 @@ export class StudioEngine {
       return;
     }
     if (tool === 'perspective') {
-      const layer = this.getActiveLayer();
-      if (layer?.kind === 'image' && layer.transform.warpMode !== 'perspective') {
-        this.updateActiveLayer({ transform: { ...layer.transform, warpMode: 'perspective' } }, true, 'Enabled 3D Tilt');
+      const layer = this.findTransformableLayer();
+      if (layer) {
+        this.activeLayerId = layer.id;
+        if (layer.transform.warpMode === 'none') {
+          this.setActiveLayerWarpMode('perspective');
+        }
       }
     }
     if (tool === 'sel-magnetic') {
@@ -2576,7 +2622,9 @@ export class StudioEngine {
   public moveWarpPinImperative(pinIdx: number, normX: number, normY: number): void {
     const layer = this.getActiveLayer();
     if (!layer || isPositionLocked(layer) || !layer.transform.warpPoints) return;
-    layer.transform.warpMode = 'perspective';
+    if (layer.transform.warpMode === 'none') {
+      layer.transform.warpMode = 'perspective';
+    }
     layer.transform.warpPoints[pinIdx] = { x: normX, y: normY };
     this.compositor.invalidateLayer(layer.id);
     this.requestRender(true);
@@ -2591,6 +2639,502 @@ export class StudioEngine {
     this.renderNow(false);
     this.history.push(this.dragLabel || 'Transformed Layer', prev, deepCloneDoc(this.doc), [], this.captureThumbnail());
     this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.emitUiChange();
+  }
+
+  // --- Phase 7: Free Transform, 60fps Mesh Warp & GPU Liquify ---
+
+  private findTransformableLayer(layerId?: string): StudioLayerNode | null {
+    const candidate = layerId ? this.doc.layersById[layerId] : this.getActiveLayer();
+    if (candidate && candidate.kind !== 'group' && candidate.kind !== 'adjustment') {
+      return candidate;
+    }
+    const flat = flattenLayerIdsBottomToTop(this.doc);
+    for (let i = flat.length - 1; i >= 0; i--) {
+      const node = this.doc.layersById[flat[i]];
+      if (
+        node &&
+        node.visible &&
+        node.kind !== 'group' &&
+        node.kind !== 'adjustment' &&
+        !isPositionLocked(node)
+      ) {
+        return node;
+      }
+    }
+    return null;
+  }
+
+  public startFreeTransform(layerId?: string): void {
+    const layer = this.findTransformableLayer(layerId);
+    if (!layer) {
+      this.statusMessage = 'Pick an image, text, shape, or paint layer to Free Transform!';
+      this.emitUiChange();
+      return;
+    }
+    if (isPositionLocked(layer)) {
+      this.statusMessage = `"${layer.name}" is locked — unlock it first to Free Transform!`;
+      this.emitUiChange();
+      return;
+    }
+    if (this.freeTransformActive && this.freeTransformLayerId === layer.id) {
+      return;
+    }
+    if (this.freeTransformActive) {
+      this.commitFreeTransform();
+    }
+    this.cropDraft = null;
+    this.activeLayerId = layer.id;
+    this.activeTool = 'free-transform';
+    this.freeTransformActive = true;
+    this.freeTransformLayerId = layer.id;
+    this.freeTransformStartDoc = deepCloneDoc(this.doc);
+    // Temporarily work in affine/distort space if layer had warpMode none
+    this.statusMessage =
+      'Free Transform ON! Drag handles • Shift = lock/15° snap • Alt = from pivot • Cmd/Ctrl+corner = Distort • Enter to apply.';
+    this.emitUiChange();
+  }
+
+  public toggleFreeTransform(): void {
+    if (this.freeTransformActive) {
+      this.commitFreeTransform();
+    } else {
+      this.startFreeTransform();
+    }
+  }
+
+  public updateFreeTransformImperative(nextTransform: LayerTransform, emitFullUi = false): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    if (!id) return;
+    const layer = this.doc.layersById[id];
+    if (!layer || isPositionLocked(layer)) return;
+    const dx = nextTransform.x - layer.transform.x;
+    const dy = nextTransform.y - layer.transform.y;
+    layer.transform = nextTransform;
+    if (layer.mask?.linked && (Math.abs(dx) > 1e-4 || Math.abs(dy) > 1e-4)) {
+      layer.mask.offsetX = (layer.mask.offsetX ?? 0) + dx;
+      layer.mask.offsetY = (layer.mask.offsetY ?? 0) + dy;
+    }
+    this.compositor.invalidateLayer(layer.id);
+    this.requestRender(true);
+    if (emitFullUi) {
+      this.emitUiChange();
+    } else {
+      this.emitOverlayOnly();
+    }
+  }
+
+  public commitFreeTransform(): void {
+    if (!this.freeTransformActive) return;
+    const prev = this.freeTransformStartDoc;
+    const layer = this.freeTransformLayerId ? this.doc.layersById[this.freeTransformLayerId] : null;
+    this.freeTransformActive = false;
+    this.freeTransformLayerId = null;
+    this.freeTransformStartDoc = null;
+    if (this.activeTool === 'free-transform') {
+      this.activeTool = 'move';
+    }
+    this.renderNow(false);
+    if (prev && JSON.stringify(prev) !== JSON.stringify(this.doc)) {
+      this.history.push(
+        `Free Transformed ${layer?.name ?? 'Layer'}`,
+        prev,
+        deepCloneDoc(this.doc),
+        [],
+        this.captureThumbnail()
+      );
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.statusMessage = `Applied Free Transform to "${layer?.name ?? 'Layer'}"!`;
+    } else {
+      this.statusMessage = 'Closed Free Transform.';
+    }
+    this.emitUiChange();
+  }
+
+  public cancelFreeTransform(): void {
+    if (!this.freeTransformActive) return;
+    const prev = this.freeTransformStartDoc;
+    const id = this.freeTransformLayerId;
+    this.freeTransformActive = false;
+    this.freeTransformLayerId = null;
+    this.freeTransformStartDoc = null;
+    if (this.activeTool === 'free-transform') {
+      this.activeTool = 'move';
+    }
+    if (prev) {
+      this.doc = prev;
+      if (id) this.compositor.invalidateLayer(id);
+    }
+    this.renderNow(false);
+    this.statusMessage = 'Cancelled Free Transform — restored original position & size.';
+    this.emitUiChange();
+  }
+
+  public applyFreeTransformHudEdit(
+    patch: Partial<{
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotation: number;
+      skewX: number;
+      skewY: number;
+    }>
+  ): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    const layer = id ? this.doc.layersById[id] : null;
+    if (!layer || isPositionLocked(layer)) return;
+    const sz = getLayerBaseSize(layer, this.doc, this.tileStore, this.assetStore);
+    const nextTr = applyNumericHudEdit(layer.transform, sz.width, sz.height, patch);
+    if (this.freeTransformActive) {
+      this.updateFreeTransformImperative(nextTr, true);
+    } else {
+      this.updateLayer(layer.id, { transform: nextTr }, true, `Transformed ${layer.name}`);
+    }
+  }
+
+  public setActiveLayerPivot(pivotX: number, pivotY: number): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    const layer = id ? this.doc.layersById[id] : null;
+    if (!layer || isPositionLocked(layer)) return;
+    const nextTr = setTransformPivot(layer.transform, pivotX, pivotY);
+    if (this.freeTransformActive) {
+      this.updateFreeTransformImperative(nextTr, true);
+    } else {
+      this.updateLayer(layer.id, { transform: nextTr }, false);
+    }
+  }
+
+  public flipActiveLayer(axis: 'h' | 'v'): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    const layer = id ? this.doc.layersById[id] : null;
+    if (!layer || isPositionLocked(layer)) return;
+    const sz = getLayerBaseSize(layer, this.doc, this.tileStore, this.assetStore);
+    const nextTr = flipTransformAroundPivot(layer.transform, sz.width, sz.height, axis);
+    if (this.freeTransformActive) {
+      this.updateFreeTransformImperative(nextTr, true);
+    } else {
+      this.updateLayer(
+        layer.id,
+        { transform: nextTr },
+        true,
+        axis === 'h' ? `Flipped ${layer.name} Horizontally` : `Flipped ${layer.name} Vertically`
+      );
+    }
+  }
+
+  public rotateActiveLayer90(direction: 'cw' | 'ccw'): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    const layer = id ? this.doc.layersById[id] : null;
+    if (!layer || isPositionLocked(layer)) return;
+    const sz = getLayerBaseSize(layer, this.doc, this.tileStore, this.assetStore);
+    const nextTr = rotateTransform90(layer.transform, sz.width, sz.height, direction);
+    if (this.freeTransformActive) {
+      this.updateFreeTransformImperative(nextTr, true);
+    } else {
+      this.updateLayer(
+        layer.id,
+        { transform: nextTr },
+        true,
+        `Rotated ${layer.name} 90° ${direction.toUpperCase()}`
+      );
+    }
+  }
+
+  public resetActiveLayerDistort(): void {
+    const id = this.freeTransformLayerId ?? this.getActiveLayer()?.id;
+    const layer = id ? this.doc.layersById[id] : null;
+    if (!layer || isPositionLocked(layer)) return;
+    const nextTr: LayerTransform = { ...layer.transform };
+    delete nextTr.distortOffsets;
+    if (this.freeTransformActive) {
+      this.updateFreeTransformImperative(nextTr, true);
+    } else {
+      this.updateLayer(layer.id, { transform: nextTr }, true, `Reset Distort on ${layer.name}`);
+    }
+  }
+
+  public setActiveLayerWarpMode(mode: LayerTransform['warpMode']): void {
+    const layer = this.findTransformableLayer();
+    if (!layer || isPositionLocked(layer)) return;
+    this.activeLayerId = layer.id;
+    if (this.freeTransformActive) this.commitFreeTransform();
+
+    let nextTr: LayerTransform = { ...layer.transform, warpMode: mode };
+    if (mode === 'perspective') {
+      const pts =
+        layer.transform.warpMode === 'perspective' && layer.transform.warpPoints?.length === 4
+          ? layer.transform.warpPoints
+          : createIdentityPerspectivePoints();
+      nextTr = { ...nextTr, warpPoints: pts, warpPreset: 'custom', warpBend: 0 };
+      delete nextTr.warpTangents;
+      this.activeWarpKnotIdx = 0;
+    } else if (mode === 'mesh-3x3' || mode === 'mesh-4x4') {
+      const preset = layer.transform.warpPreset;
+      const bend = layer.transform.warpBend ?? 0;
+      const grid =
+        preset && preset !== 'custom' && Math.abs(bend) > 0.5
+          ? generateWarpPreset(preset, mode, bend)
+          : createIdentityMeshGrid(mode);
+      nextTr = {
+        ...nextTr,
+        warpPoints: grid.points,
+        warpTangents: grid.tangents,
+        warpPreset: preset ?? 'custom',
+        warpBend: bend,
+      };
+      this.activeWarpKnotIdx = mode === 'mesh-3x3' ? 4 : 5;
+    }
+
+    this.updateLayer(layer.id, { transform: nextTr }, true, `Switched ${layer.name} to ${mode}`);
+    if (mode !== 'none') {
+      this.activeTool = 'perspective';
+      this.statusMessage =
+        mode === 'perspective'
+          ? '4-Corner 3D Tilt ready! Drag any corner pin — running smoothly on GPU.'
+          : `${mode === 'mesh-3x3' ? '3×3' : '4×4'} Mesh Warp ready! Drag knots, bend tangent handles, or try a 1-click preset!`;
+    } else {
+      if (this.activeTool === 'perspective') this.activeTool = 'move';
+      this.statusMessage = `Cleared warp on "${layer.name}".`;
+    }
+    this.emitUiChange();
+  }
+
+  public applyWarpPreset(preset: Exclude<WarpPresetId, 'custom'>, bend?: number): void {
+    const layer = this.findTransformableLayer();
+    if (!layer || isPositionLocked(layer)) return;
+    this.activeLayerId = layer.id;
+    if (this.freeTransformActive) this.commitFreeTransform();
+
+    const mode: 'mesh-3x3' | 'mesh-4x4' =
+      layer.transform.warpMode === 'mesh-4x4' ? 'mesh-4x4' : 'mesh-3x3';
+    const effBend = bend !== undefined ? bend : layer.transform.warpBend && Math.abs(layer.transform.warpBend) >= 5 ? layer.transform.warpBend : 45;
+    const { points, tangents } = generateWarpPreset(preset, mode, effBend);
+    const nextTr: LayerTransform = {
+      ...layer.transform,
+      warpMode: mode,
+      warpPoints: points,
+      warpTangents: tangents,
+      warpPreset: preset,
+      warpBend: effBend,
+    };
+    this.activeTool = 'perspective';
+    this.updateLayer(layer.id, { transform: nextTr }, true, `Applied "${preset}" Mesh Warp`);
+    this.statusMessage = `Applied ${preset[0].toUpperCase() + preset.slice(1)} warp (Bend ${effBend}%) — drag any knot or adjust Bend!`;
+    this.emitUiChange();
+  }
+
+  public setWarpBend(bend: number, recordHistory = false): void {
+    const layer = this.getActiveLayer();
+    if (!layer || isPositionLocked(layer)) return;
+    const clamped = Math.max(-100, Math.min(100, Math.round(bend)));
+    const mode: 'mesh-3x3' | 'mesh-4x4' =
+      layer.transform.warpMode === 'mesh-4x4' ? 'mesh-4x4' : 'mesh-3x3';
+    const preset: Exclude<WarpPresetId, 'custom'> =
+      layer.transform.warpPreset && layer.transform.warpPreset !== 'custom'
+        ? layer.transform.warpPreset
+        : 'arc';
+    const { points, tangents } = generateWarpPreset(preset, mode, clamped);
+    const nextTr: LayerTransform = {
+      ...layer.transform,
+      warpMode: mode,
+      warpPoints: points,
+      warpTangents: tangents,
+      warpPreset: preset,
+      warpBend: clamped,
+    };
+    this.updateLayer(layer.id, { transform: nextTr }, recordHistory, `Adjusted Warp Bend (${clamped}%)`);
+  }
+
+  public moveWarpKnotImperative(knotIdx: number, normX: number, normY: number): void {
+    const layer = this.getActiveLayer();
+    if (!layer || isPositionLocked(layer) || !layer.transform.warpPoints) return;
+    const pts = layer.transform.warpPoints;
+    if (knotIdx < 0 || knotIdx >= pts.length) return;
+    pts[knotIdx] = { x: normX, y: normY };
+    layer.transform.warpPreset = 'custom';
+    if (layer.transform.warpMode === 'mesh-3x3' || layer.transform.warpMode === 'mesh-4x4') {
+      const { rows, cols } = getMeshGridDims(layer.transform.warpMode);
+      layer.transform.warpTangents = computeAutoMeshTangents(pts, rows, cols);
+    }
+    this.activeWarpKnotIdx = knotIdx;
+    this.compositor.invalidateLayer(layer.id);
+    this.requestRender(true);
+    this.emitOverlayOnly();
+  }
+
+  public moveWarpTangentImperative(
+    knotIdx: number,
+    handle: 'inU' | 'outU' | 'inV' | 'outV',
+    relX: number,
+    relY: number,
+    mirrorOpposite = true
+  ): void {
+    const layer = this.getActiveLayer();
+    if (!layer || isPositionLocked(layer)) return;
+    if (layer.transform.warpMode !== 'mesh-3x3' && layer.transform.warpMode !== 'mesh-4x4') return;
+    const { rows, cols } = getMeshGridDims(layer.transform.warpMode);
+    const pts = layer.transform.warpPoints ?? createIdentityMeshGrid(layer.transform.warpMode).points;
+    if (!layer.transform.warpTangents || layer.transform.warpTangents.length !== rows * cols) {
+      layer.transform.warpTangents = computeAutoMeshTangents(pts, rows, cols);
+    }
+    const t = layer.transform.warpTangents[knotIdx];
+    if (!t) return;
+    t[handle] = { x: relX, y: relY };
+    if (mirrorOpposite) {
+      const opp: Record<typeof handle, typeof handle> = {
+        inU: 'outU',
+        outU: 'inU',
+        inV: 'outV',
+        outV: 'inV',
+      };
+      t[opp[handle]] = { x: -relX, y: -relY };
+    }
+    layer.transform.warpPreset = 'custom';
+    this.activeWarpKnotIdx = knotIdx;
+    this.compositor.invalidateLayer(layer.id);
+    this.requestRender(true);
+    this.emitOverlayOnly();
+  }
+
+  public setActiveWarpKnot(idx: number): void {
+    this.activeWarpKnotIdx = idx;
+    this.emitUiChange();
+  }
+
+  public setShowWarpTangents(show: boolean): void {
+    this.showWarpTangents = show;
+    this.emitUiChange();
+  }
+
+  public resetActiveLayerWarp(): void {
+    const layer = this.getActiveLayer();
+    if (!layer || isPositionLocked(layer)) return;
+    const mode = layer.transform.warpMode;
+    let nextTr: LayerTransform;
+    if (mode === 'mesh-3x3' || mode === 'mesh-4x4') {
+      const grid = createIdentityMeshGrid(mode);
+      nextTr = {
+        ...layer.transform,
+        warpPoints: grid.points,
+        warpTangents: grid.tangents,
+        warpPreset: 'custom',
+        warpBend: 0,
+      };
+    } else {
+      nextTr = {
+        ...layer.transform,
+        warpPoints: createIdentityPerspectivePoints(),
+        warpPreset: 'custom',
+        warpBend: 0,
+      };
+      delete nextTr.warpTangents;
+    }
+    this.updateLayer(layer.id, { transform: nextTr }, true, `Reset Warp on ${layer.name}`);
+    this.statusMessage = `Reset warp mesh on "${layer.name}" back to flat!`;
+    this.emitUiChange();
+  }
+
+  public setLiquifyModalOpen(open: boolean): void {
+    if (open) {
+      const layer = this.findTransformableLayer();
+      if (!layer) {
+        this.statusMessage = 'Select a photo, shape, text, or paint layer first to open Liquify Studio!';
+        this.emitUiChange();
+        return;
+      }
+      if (isPixelsLocked(layer)) {
+        this.statusMessage = `"${layer.name}" has locked pixels — unlock it first to Liquify!`;
+        this.emitUiChange();
+        return;
+      }
+      this.activeLayerId = layer.id;
+    }
+    this.liquifyModalOpen = open;
+    this.emitUiChange();
+  }
+
+  /**
+   * Returns the full native-resolution source canvas for the active layer to feed
+   * into the 60fps GPU Liquify workspace.
+   */
+  public getLiquifySourceCanvas(layerId?: string): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const layer = layerId ? this.doc.layersById[layerId] : this.getActiveLayer();
+    if (!layer || layer.kind === 'group' || layer.kind === 'adjustment') return null;
+
+    if (layer.kind === 'image' && layer.imageAssetId) {
+      const asset = this.assetStore.get(layer.imageAssetId);
+      if (asset?.canvas) return asset.canvas;
+    }
+    return this.compositor.renderSingleLayerFullRes(layer.id, this.doc, this.tileStore, this.assetStore);
+  }
+
+  /**
+   * Commits a full-resolution Liquified canvas back to the layer as an undoable
+   * Studio history step (and full save/load fidelity via AssetStore / TileStore).
+   */
+  public commitLiquifyCanvas(liquifiedCanvas: HTMLCanvasElement, layerId?: string): void {
+    const layer = layerId ? this.doc.layersById[layerId] : this.getActiveLayer();
+    if (!layer || isPixelsLocked(layer)) return;
+
+    if (layer.kind === 'image') {
+      const newAssetId = makeStudioId('asset');
+      this.assetStore.registerCanvas(newAssetId, liquifiedCanvas);
+      this.commitDoc(`Liquified ${layer.name}`, (draft) => {
+        draft.layersById[layer.id].imageAssetId = newAssetId;
+      });
+    } else if (layer.kind === 'raster') {
+      const newTileId = makeStudioId('tiles');
+      const bmp = canvasToBitmap(liquifiedCanvas);
+      this.tileStore.importBitmap(newTileId, bmp.width, bmp.height, bmp.data, false);
+      this.commitDoc(`Liquified ${layer.name}`, (draft) => {
+        draft.layersById[layer.id].tileLayerId = newTileId;
+      });
+    } else {
+      const newAssetId = makeStudioId('asset');
+      this.assetStore.registerCanvas(newAssetId, liquifiedCanvas);
+      this.commitDoc(`Liquified ${layer.name}`, (draft) => {
+        const target = draft.layersById[layer.id];
+        target.kind = 'image';
+        target.imageAssetId = newAssetId;
+        delete target.vector;
+        delete target.text;
+        delete target.fill;
+        target.transform = createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1);
+      });
+    }
+
+    this.compositor.invalidateLayer(layer.id);
+    this.liquifyModalOpen = false;
+    this.statusMessage = `Committed full-res Liquify to "${layer.name}" — press Cmd/Ctrl+Z anytime to undo!`;
+    this.emitUiChange();
+  }
+
+  /**
+   * Headless/Node-safe Liquify bitmap commit (identical history & asset fidelity).
+   */
+  public commitLiquifyBitmap(liquifiedBmp: RawBitmap, layerId?: string): void {
+    const layer = layerId ? this.doc.layersById[layerId] : this.getActiveLayer();
+    if (!layer || isPixelsLocked(layer)) return;
+
+    if (layer.kind === 'raster') {
+      const newTileId = makeStudioId('tiles');
+      this.tileStore.importBitmap(newTileId, liquifiedBmp.width, liquifiedBmp.height, liquifiedBmp.data, false);
+      this.commitDoc(`Liquified ${layer.name}`, (draft) => {
+        draft.layersById[layer.id].tileLayerId = newTileId;
+      });
+    } else {
+      const newAssetId = makeStudioId('asset');
+      this.assetStore.registerBitmap(newAssetId, liquifiedBmp);
+      this.commitDoc(`Liquified ${layer.name}`, (draft) => {
+        const target = draft.layersById[layer.id];
+        target.kind = 'image';
+        target.imageAssetId = newAssetId;
+      });
+    }
+    this.compositor.invalidateLayer(layer.id);
+    this.liquifyModalOpen = false;
     this.emitUiChange();
   }
 
@@ -4023,7 +4567,13 @@ export class StudioEngine {
   }
 
   public confirmActiveSelectionPath(): void {
-    if (this.selectionTransform?.active) {
+    if (this.freeTransformActive) {
+      this.commitFreeTransform();
+    } else if (this.activeTool === 'perspective') {
+      this.activeTool = 'move';
+      this.statusMessage = 'Kept your Warp edits — select Warp & 3D anytime to tweak again!';
+      this.emitUiChange();
+    } else if (this.selectionTransform?.active) {
       void this.applySelectionTransform();
     } else if (this.magneticAnchors.length >= 3) {
       this.closeMagneticLasso(false);
@@ -4563,15 +5113,30 @@ export class StudioEngine {
 
   public exportProjectPayload(): SerializedPhase5Project {
     this.syncBrushAssetsOntoDoc();
+    const encodeRawBitmap = (bmp: RawBitmap): { width: number; height: number; rgbaBase64: string } => {
+      let binary = '';
+      const bytes = bmp.data;
+      const chunk = 8192;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      return { width: bmp.width, height: bmp.height, rgbaBase64: btoa(binary) };
+    };
+
     const assets: Record<string, string> = {};
+    const rawAssets: Record<string, { width: number; height: number; rgbaBase64: string }> = {};
     const tileLayers: Record<string, string> = {};
 
-    if (typeof document !== 'undefined') {
-      for (const id of this.assetStore.listIds()) {
-        const entry = this.assetStore.get(id);
-        if (entry?.canvas) assets[id] = entry.canvas.toDataURL('image/png');
+    for (const id of this.assetStore.listIds()) {
+      const entry = this.assetStore.get(id);
+      if (typeof document !== 'undefined' && entry?.canvas) {
+        assets[id] = entry.canvas.toDataURL('image/png');
+      } else if (entry?.bitmap) {
+        rawAssets[id] = encodeRawBitmap(entry.bitmap);
       }
+    }
 
+    if (typeof document !== 'undefined') {
       for (const layer of Object.values(this.doc.layersById)) {
         if (layer.mask?.tileLayerId) {
           const bmp = this.tileStore.extractRegion(
@@ -4614,7 +5179,9 @@ export class StudioEngine {
     }
 
     const sparseTileLayers = serializeReferencedSparseTiles(this.doc, this.tileStore);
-    return {
+    const basePayload: SerializedPhase5Project & {
+      rawAssets?: Record<string, { width: number; height: number; rgbaBase64: string }>;
+    } = {
       version: 2,
       app: 'PigTure Studio Pro',
       doc: deepCloneDoc(this.doc),
@@ -4624,6 +5191,10 @@ export class StudioEngine {
       customBrushPresets: [...this.customBrushPresets],
       colorSwatches: [...this.colorSwatches],
     };
+    if (Object.keys(rawAssets).length > 0) {
+      basePayload.rawAssets = rawAssets;
+    }
+    return basePayload;
   }
 
   public serializeProjectJsonString(): string {
@@ -4645,6 +5216,12 @@ export class StudioEngine {
     parsed: Record<string, unknown>,
     sourceLabel = 'project.pigture.json'
   ): Promise<void> {
+    const decodeRawBitmap = (raw: { width: number; height: number; rgbaBase64: string }): RawBitmap => {
+      const bin = atob(raw.rgbaBase64);
+      const data = new Uint8ClampedArray(bin.length);
+      for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+      return { width: raw.width, height: raw.height, data };
+    };
     const loadDataUrl = (url?: string): Promise<HTMLCanvasElement | undefined> =>
       url && typeof document !== 'undefined' && typeof Image !== 'undefined'
         ? new Promise((resolve) => {
@@ -4663,12 +5240,24 @@ export class StudioEngine {
 
     this.tileStore.clear();
     this.assetStore.clear();
+    this.freeTransformActive = false;
+    this.freeTransformLayerId = null;
+    this.freeTransformStartDoc = null;
 
     if (parsed.version === 2 && parsed.doc) {
       const assetsObj = (parsed.assets ?? {}) as Record<string, string>;
       for (const [id, url] of Object.entries(assetsObj)) {
         const c = await loadDataUrl(url);
         if (c) this.assetStore.registerCanvas(id, c);
+      }
+      const rawAssetsObj = (parsed.rawAssets ?? {}) as Record<
+        string,
+        { width: number; height: number; rgbaBase64: string }
+      >;
+      for (const [id, raw] of Object.entries(rawAssetsObj)) {
+        if (raw && typeof raw.rgbaBase64 === 'string') {
+          this.assetStore.registerBitmap(id, decodeRawBitmap(raw));
+        }
       }
 
       const sparse = parsed.sparseTileLayers as
@@ -4690,6 +5279,13 @@ export class StudioEngine {
       for (const layer of Object.values(loadedDoc.layersById ?? {})) {
         if (!Array.isArray(layer.smartFilters)) {
           layer.smartFilters = [];
+        }
+        if (layer.transform) {
+          layer.transform.pivotX = layer.transform.pivotX ?? 0.5;
+          layer.transform.pivotY = layer.transform.pivotY ?? 0.5;
+          layer.transform.skewX = layer.transform.skewX ?? 0;
+          layer.transform.skewY = layer.transform.skewY ?? 0;
+          layer.transform.warpMode = layer.transform.warpMode ?? 'none';
         }
       }
       if (!loadedDoc.seamlessWrap) {
@@ -4839,6 +5435,10 @@ export class StudioEngine {
   public async loadProjectJsonString(jsonText: string, fileName = 'project.pigture.json'): Promise<void> {
     const parsed = JSON.parse(jsonText) as Record<string, unknown>;
     await this.importProjectPayload(parsed, fileName);
+  }
+
+  public async deserializeProjectJsonString(jsonText: string, fallbackName = 'project.pigture.json'): Promise<void> {
+    await this.loadProjectJsonString(jsonText, fallbackName);
   }
 
   public async loadProjectJson(file: File): Promise<void> {
@@ -5935,6 +6535,33 @@ export class StudioEngine {
         return;
       case 'tool.crop':
         this.startCrop();
+        return;
+      case 'transform.free':
+        this.startFreeTransform();
+        return;
+      case 'transform.perspective':
+        this.setActiveLayerWarpMode('perspective');
+        return;
+      case 'transform.mesh-3x3':
+        this.setActiveLayerWarpMode('mesh-3x3');
+        return;
+      case 'transform.mesh-4x4':
+        this.setActiveLayerWarpMode('mesh-4x4');
+        return;
+      case 'transform.liquify':
+        this.setLiquifyModalOpen(true);
+        return;
+      case 'transform.flip-h':
+        this.flipActiveLayer('h');
+        return;
+      case 'transform.flip-v':
+        this.flipActiveLayer('v');
+        return;
+      case 'transform.rotate-90-cw':
+        this.rotateActiveLayer90('cw');
+        return;
+      case 'transform.rotate-90-ccw':
+        this.rotateActiveLayer90('ccw');
         return;
       case 'layer.add-text':
         this.addLayerKind('text');

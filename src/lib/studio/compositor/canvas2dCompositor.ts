@@ -1,8 +1,18 @@
-import { bitmapToCanvas, canvasToBitmap } from '@/lib/engines/formats';
-import { warpPerspective, type Point2D } from '@/lib/engines/homography';
 import type { RawBitmap } from '@/lib/engines/resample';
 import { PIXEL_GRID_ZOOM_THRESHOLD, selectMipLevel, type MipLevel } from '../camera';
 import { AssetStore, TileStore } from '../tileStore';
+import {
+  buildLayerAffineMatrix,
+  getDistortedDocQuad,
+  getLayerBaseSize,
+  hasActiveDistort,
+} from '../transform/freeTransform';
+import {
+  buildPerspectiveMeshGeometry,
+  buildWarpMeshGeometry,
+  drawWarpedMeshToCanvas2D,
+  warpBitmapWithMeshCpu,
+} from '../transform/meshWarp';
 import {
   BLEND_MODE_META,
   flattenLayerIdsBottomToTop,
@@ -213,6 +223,17 @@ function renderPureJsLayerBody(
   if (layer.kind === 'image' && layer.imageAssetId) {
     const bmp = assetStore.getBitmapAtMip(layer.imageAssetId, 1);
     if (!bmp) return null;
+    if (layer.transform.warpMode !== 'none') {
+      const geom = buildWarpMeshGeometry(layer.transform, 8);
+      if (geom) return warpBitmapWithMeshCpu(bmp, geom, w, h).data;
+    } else if (hasActiveDistort(layer.transform)) {
+      const quad = getDistortedDocQuad(layer.transform, bmp.width, bmp.height).map((p) => ({
+        x: p.x / Math.max(1, w),
+        y: p.y / Math.max(1, h),
+      })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+      const geom = buildPerspectiveMeshGeometry(quad, 8);
+      return warpBitmapWithMeshCpu(bmp, geom, w, h).data;
+    }
     const layerBuf = new Uint8ClampedArray(w * h * 4);
     const cx = layer.transform.x;
     const cy = layer.transform.y;
@@ -594,37 +615,21 @@ export function drawLayerBodyToCanvas2D(
     const srcCanvas = assetStore.getCanvasAtMip(layer.imageAssetId, mipLevel);
     const fullAsset = assetStore.get(layer.imageAssetId);
     if (srcCanvas && fullAsset) {
-      if (tr.warpMode === 'perspective' && tr.warpPoints && tr.warpPoints.length === 4) {
-        const warpMax = mipLevel < 1 ? 480 : Math.min(docW, 1200);
-        const warpScale = Math.min(1, warpMax / Math.max(docW, docH));
-        const ww = Math.max(1, Math.round(docW * warpScale));
-        const wh = Math.max(1, Math.round(docH * warpScale));
-
-        const srcSmall = document.createElement('canvas');
-        const sMax = Math.min(srcCanvas.width, 640);
-        const sW = Math.max(1, sMax);
-        const sH = Math.max(1, Math.round((srcCanvas.height / srcCanvas.width) * sW));
-        srcSmall.width = sW;
-        srcSmall.height = sH;
-        srcSmall.getContext('2d')!.drawImage(srcCanvas, 0, 0, sW, sH);
-        const bmp = canvasToBitmap(srcSmall);
-        const rectQ: [Point2D, Point2D, Point2D, Point2D] = [
-          { x: 0, y: 0 },
-          { x: sW - 1, y: 0 },
-          { x: sW - 1, y: sH - 1 },
-          { x: 0, y: sH - 1 },
-        ];
-        const dstQ = tr.warpPoints.map((p) => ({
-          x: p.x * ww,
-          y: p.y * wh,
-        })) as [Point2D, Point2D, Point2D, Point2D];
-        const warped = warpPerspective(bmp, rectQ, dstQ, ww, wh, 'bilinear');
-        ctx.drawImage(bitmapToCanvas(warped), 0, 0, docW, docH);
+      if (tr.warpMode !== 'none') {
+        const geom = buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 12);
+        if (geom) {
+          drawWarpedMeshToCanvas2D(ctx, srcCanvas, geom, docW, docH);
+        }
+      } else if (hasActiveDistort(tr)) {
+        const quad = getDistortedDocQuad(tr, fullAsset.width, fullAsset.height).map((p) => ({
+          x: p.x / Math.max(1, docW),
+          y: p.y / Math.max(1, docH),
+        })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+        const geom = buildPerspectiveMeshGeometry(quad, mipLevel < 1 ? 7 : 12);
+        drawWarpedMeshToCanvas2D(ctx, srcCanvas, geom, docW, docH);
       } else {
-        ctx.translate(tr.x, tr.y);
-        ctx.rotate((tr.rotation * Math.PI) / 180);
-        ctx.transform(1, tr.skewY / 100, tr.skewX / 100, 1, 0, 0);
-        ctx.scale((tr.flipH ? -1 : 1) * tr.scaleX, (tr.flipV ? -1 : 1) * tr.scaleY);
+        const m = buildLayerAffineMatrix(tr);
+        ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = mipLevel < 1 ? 'medium' : 'high';
         ctx.drawImage(
@@ -639,21 +644,67 @@ export function drawLayerBodyToCanvas2D(
   } else if (layer.kind === 'raster' && layer.tileLayerId) {
     const tiles = tileStore.getLayerTiles(layer.tileLayerId);
     if (tiles.length > 0) {
-      ctx.save();
-      ctx.translate(tr.x - docW / 2, tr.y - docH / 2);
-      const tmp = document.createElement('canvas');
-      for (const tile of tiles) {
-        const mip = tileStore.getTileMip(layer.tileLayerId, tile.tx, tile.ty, mipLevel);
-        if (!mip) continue;
-        if (tmp.width !== mip.size || tmp.height !== mip.size) {
-          tmp.width = mip.size;
-          tmp.height = mip.size;
+      const hasNonIdentity =
+        tr.warpMode !== 'none' ||
+        hasActiveDistort(tr) ||
+        Math.abs(tr.rotation) > 0.01 ||
+        Math.abs(tr.scaleX - 1) > 0.001 ||
+        Math.abs(tr.scaleY - 1) > 0.001 ||
+        Math.abs(tr.skewX) > 0.01 ||
+        Math.abs(tr.skewY) > 0.01 ||
+        tr.flipH ||
+        tr.flipV;
+
+      if (tr.warpMode !== 'none' || hasActiveDistort(tr)) {
+        const rasterSrc = document.createElement('canvas');
+        rasterSrc.width = docW;
+        rasterSrc.height = docH;
+        const rctx = rasterSrc.getContext('2d')!;
+        const tmp = document.createElement('canvas');
+        for (const tile of tiles) {
+          const mip = tileStore.getTileMip(layer.tileLayerId, tile.tx, tile.ty, mipLevel);
+          if (!mip) continue;
+          if (tmp.width !== mip.size || tmp.height !== mip.size) {
+            tmp.width = mip.size;
+            tmp.height = mip.size;
+          }
+          tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(mip.data), mip.size, mip.size), 0, 0);
+          rctx.drawImage(tmp, tile.tx * TILE_SIZE, tile.ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
         }
-        const tctx = tmp.getContext('2d')!;
-        tctx.putImageData(new ImageData(new Uint8ClampedArray(mip.data), mip.size, mip.size), 0, 0);
-        ctx.drawImage(tmp, tile.tx * TILE_SIZE, tile.ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        const geom =
+          tr.warpMode !== 'none'
+            ? buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 11)
+            : buildPerspectiveMeshGeometry(
+                getDistortedDocQuad(tr, docW, docH).map((p) => ({
+                  x: p.x / Math.max(1, docW),
+                  y: p.y / Math.max(1, docH),
+                })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }],
+                mipLevel < 1 ? 7 : 11
+              );
+        if (geom) drawWarpedMeshToCanvas2D(ctx, rasterSrc, geom, docW, docH);
+      } else {
+        ctx.save();
+        if (hasNonIdentity) {
+          const m = buildLayerAffineMatrix(tr);
+          ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty);
+          ctx.translate(-docW / 2, -docH / 2);
+        } else {
+          ctx.translate(tr.x - docW / 2, tr.y - docH / 2);
+        }
+        const tmp = document.createElement('canvas');
+        for (const tile of tiles) {
+          const mip = tileStore.getTileMip(layer.tileLayerId, tile.tx, tile.ty, mipLevel);
+          if (!mip) continue;
+          if (tmp.width !== mip.size || tmp.height !== mip.size) {
+            tmp.width = mip.size;
+            tmp.height = mip.size;
+          }
+          const tctx = tmp.getContext('2d')!;
+          tctx.putImageData(new ImageData(new Uint8ClampedArray(mip.data), mip.size, mip.size), 0, 0);
+          ctx.drawImage(tmp, tile.tx * TILE_SIZE, tile.ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
   } else if (layer.kind === 'fill' && layer.fill) {
     const { fillType, color1, color2 } = layer.fill;
@@ -700,9 +751,81 @@ export function drawLayerBodyToCanvas2D(
       }
     }
   } else if (layer.kind === 'vector' && layer.vector) {
-    drawVectorLayerToCanvas2D(ctx, layer.vector, tr);
+    if (tr.warpMode !== 'none' || hasActiveDistort(tr)) {
+      const v = layer.vector;
+      const pad = Math.max(12, (v.strokeWidth || 0) * 2 + 8);
+      const off = document.createElement('canvas');
+      off.width = Math.max(16, Math.round(v.width + pad));
+      off.height = Math.max(16, Math.round(v.height + pad));
+      const octx = off.getContext('2d')!;
+      drawVectorLayerToCanvas2D(octx, v, {
+        ...tr,
+        x: off.width / 2,
+        y: off.height / 2,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        skewX: 0,
+        skewY: 0,
+        flipH: false,
+        flipV: false,
+        warpMode: 'none',
+        distortOffsets: undefined,
+      });
+      const geom =
+        tr.warpMode !== 'none'
+          ? buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 11)
+          : buildPerspectiveMeshGeometry(
+              getDistortedDocQuad(tr, off.width, off.height).map((p) => ({
+                x: p.x / Math.max(1, docW),
+                y: p.y / Math.max(1, docH),
+              })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }],
+              mipLevel < 1 ? 7 : 11
+            );
+      if (geom) drawWarpedMeshToCanvas2D(ctx, off, geom, docW, docH);
+    } else {
+      drawVectorLayerToCanvas2D(ctx, layer.vector, tr);
+    }
   } else if (layer.kind === 'text' && layer.text) {
-    drawTextLayerToCanvas2D(ctx, layer.text, tr, doc);
+    if (tr.warpMode !== 'none' || hasActiveDistort(tr)) {
+      const sz = getLayerBaseSize(layer, { width: docW, height: docH } as StudioDocument);
+      const off = document.createElement('canvas');
+      off.width = Math.max(16, Math.round(sz.width + 24));
+      off.height = Math.max(16, Math.round(sz.height + 24));
+      const octx = off.getContext('2d')!;
+      drawTextLayerToCanvas2D(
+        octx,
+        layer.text,
+        {
+          ...tr,
+          x: off.width / 2,
+          y: off.height / 2,
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          skewX: 0,
+          skewY: 0,
+          flipH: false,
+          flipV: false,
+          warpMode: 'none',
+          distortOffsets: undefined,
+        },
+        doc
+      );
+      const geom =
+        tr.warpMode !== 'none'
+          ? buildWarpMeshGeometry(tr, mipLevel < 1 ? 7 : 11)
+          : buildPerspectiveMeshGeometry(
+              getDistortedDocQuad(tr, off.width, off.height).map((p) => ({
+                x: p.x / Math.max(1, docW),
+                y: p.y / Math.max(1, docH),
+              })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }],
+              mipLevel < 1 ? 7 : 11
+            );
+      if (geom) drawWarpedMeshToCanvas2D(ctx, off, geom, docW, docH);
+    } else {
+      drawTextLayerToCanvas2D(ctx, layer.text, tr, doc);
+    }
   }
 
   ctx.restore();

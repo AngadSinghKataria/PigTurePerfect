@@ -1,6 +1,8 @@
 import { solveHomography, type Point2D } from '@/lib/engines/homography';
 import { PIXEL_GRID_ZOOM_THRESHOLD, selectMipLevel, type MipLevel } from '../camera';
 import type { AssetStore, TileStore } from '../tileStore';
+import { getDistortedDocQuad, hasActiveDistort } from '../transform/freeTransform';
+import { buildWarpMeshGeometry, WebGL2WarpMeshRenderer } from '../transform/meshWarp';
 import {
   flattenLayerIdsBottomToTop,
   isBlendIfActive,
@@ -109,6 +111,7 @@ export class WebGL2Compositor implements StudioCompositor {
   private strokeFxProg: WebGLProgram | null = null;
   private shadowGlowProg: WebGLProgram | null = null;
   private innerOverlayProg: WebGLProgram | null = null;
+  private meshRenderer: WebGL2WarpMeshRenderer | null = null;
   private smartFilterProg: WebGLProgram | null = null;
 
   private fboWidth = 0;
@@ -235,6 +238,7 @@ export class WebGL2Compositor implements StudioCompositor {
     gl.bindVertexArray(null);
     this.quadVao = vao;
     this.quadBuf = buf;
+    this.meshRenderer = new WebGL2WarpMeshRenderer(gl);
   }
 
   private compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
@@ -956,40 +960,65 @@ export class WebGL2Compositor implements StudioCompositor {
     if (
       layer.kind === 'image' &&
       layer.imageAssetId &&
-      layer.transform.warpMode === 'perspective' &&
-      layer.transform.warpPoints?.length === 4 &&
-      this.warpFbo
+      this.warpFbo &&
+      (layer.transform.warpMode !== 'none' || hasActiveDistort(layer.transform))
     ) {
       const srcCanvas = assetStore.getCanvasAtMip(layer.imageAssetId, mipLevel);
       const assetEntry = assetStore.get(layer.imageAssetId);
       if (srcCanvas && assetEntry) {
         const assetSig = `${layer.imageAssetId}:${assetEntry.version}:${mipLevel}`;
         const assetTex = this.uploadCanvasTexture(gl, this.assetTexCache, layer.imageAssetId, assetSig, srcCanvas);
-        const unitQuad: [Point2D, Point2D, Point2D, Point2D] = [
-          { x: 0, y: 0 },
-          { x: 1, y: 0 },
-          { x: 1, y: 1 },
-          { x: 0, y: 1 },
-        ];
-        const dstQuad = layer.transform.warpPoints as [Point2D, Point2D, Point2D, Point2D];
-        const invH = solveHomography(dstQuad, unitQuad);
-        const colMajor = new Float32Array([
-          invH[0], invH[3], invH[6],
-          invH[1], invH[4], invH[7],
-          invH[2], invH[5], invH[8],
-        ]);
 
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.warpFbo.fbo);
-        gl.viewport(0, 0, cw, ch);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.useProgram(this.warpProg);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, assetTex);
-        gl.uniform1i(gl.getUniformLocation(this.warpProg!, 'u_srcTex'), 0);
-        gl.uniformMatrix3fv(gl.getUniformLocation(this.warpProg!, 'u_invH'), false, colMajor);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        return this.warpFbo.tex;
+        // 60fps GPU Bicubic Coons-Bezier Mesh Warp (3x3 / 4x4)
+        if (
+          (layer.transform.warpMode === 'mesh-3x3' || layer.transform.warpMode === 'mesh-4x4') &&
+          this.meshRenderer?.isReady()
+        ) {
+          const geom = buildWarpMeshGeometry(layer.transform, mipLevel < 1 ? 8 : 14);
+          if (geom) {
+            this.meshRenderer.drawMeshToFbo(assetTex, geom, this.warpFbo.fbo, cw, ch);
+            gl.bindVertexArray(this.quadVao);
+            return this.warpFbo.tex;
+          }
+        }
+
+        // 60fps GPU Projective Homography (4-Corner Perspective OR Free Transform Distort)
+        const dstQuad: [Point2D, Point2D, Point2D, Point2D] | null =
+          layer.transform.warpMode === 'perspective' && layer.transform.warpPoints?.length === 4
+            ? (layer.transform.warpPoints as [Point2D, Point2D, Point2D, Point2D])
+            : hasActiveDistort(layer.transform)
+              ? (getDistortedDocQuad(layer.transform, assetEntry.width, assetEntry.height).map((p) => ({
+                  x: p.x / Math.max(1, doc.width),
+                  y: p.y / Math.max(1, doc.height),
+                })) as [Point2D, Point2D, Point2D, Point2D])
+              : null;
+
+        if (dstQuad) {
+          const unitQuad: [Point2D, Point2D, Point2D, Point2D] = [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+            { x: 0, y: 1 },
+          ];
+          const invH = solveHomography(dstQuad, unitQuad);
+          const colMajor = new Float32Array([
+            invH[0], invH[3], invH[6],
+            invH[1], invH[4], invH[7],
+            invH[2], invH[5], invH[8],
+          ]);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.warpFbo.fbo);
+          gl.viewport(0, 0, cw, ch);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.useProgram(this.warpProg);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, assetTex);
+          gl.uniform1i(gl.getUniformLocation(this.warpProg!, 'u_srcTex'), 0);
+          gl.uniformMatrix3fv(gl.getUniformLocation(this.warpProg!, 'u_invH'), false, colMajor);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          return this.warpFbo.tex;
+        }
       }
     }
 
@@ -1658,6 +1687,7 @@ export class WebGL2Compositor implements StudioCompositor {
     this.strokeFxProg = null;
     this.shadowGlowProg = null;
     this.innerOverlayProg = null;
+    this.meshRenderer = null;
     this.smartFilterProg = null;
     this.quadVao = null;
     this.quadBuf = null;
@@ -1708,6 +1738,7 @@ export class WebGL2Compositor implements StudioCompositor {
       if (this.strokeFxProg) gl.deleteProgram(this.strokeFxProg);
       if (this.shadowGlowProg) gl.deleteProgram(this.shadowGlowProg);
       if (this.innerOverlayProg) gl.deleteProgram(this.innerOverlayProg);
+      if (this.meshRenderer) this.meshRenderer.dispose();
       if (this.smartFilterProg) gl.deleteProgram(this.smartFilterProg);
       if (this.quadVao) gl.deleteVertexArray(this.quadVao);
       if (this.quadBuf) gl.deleteBuffer(this.quadBuf);

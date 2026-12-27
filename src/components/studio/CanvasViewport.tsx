@@ -17,6 +17,8 @@ import {
   transformPathByLayer,
 } from '@/lib/studio/vector/bezierPath';
 import { resolveVectorShapePath } from '@/lib/studio/vector/shapeGenerators';
+import { FreeTransformOverlay } from './transform/FreeTransformOverlay';
+import { MeshWarpOverlay } from './transform/MeshWarpOverlay';
 import { RULER_THICKNESS, RulersAndGuidesOverlay } from './vector/RulersAndGuidesOverlay';
 
 interface CanvasViewportProps {
@@ -992,31 +994,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         }
       }
 
-      // 5. 4-Corner Perspective Warp Handles (3D Tilt)
-      const activeLayer = engine.getActiveLayer();
-      if (s.activeTool === 'perspective' && activeLayer?.kind === 'image' && activeLayer.transform.warpPoints) {
-        const pts = activeLayer.transform.warpPoints.map((p) =>
-          docToScreen(cam, p.x * docW, p.y * docH)
-        );
-        ctx.save();
-        ctx.strokeStyle = '#FF5470';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        pts.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
-        ctx.closePath();
-        ctx.stroke();
-        for (const p of pts) {
-          ctx.fillStyle = '#FFD23F';
-          ctx.strokeStyle = '#3B1F16';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      // 5. Perspective & Mesh Warp handles are rendered interactively by <MeshWarpOverlay />
 
       // 6. Interactive Crop & Straighten Box
       if (s.activeTool === 'crop' && s.cropDraft) {
@@ -1865,6 +1843,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           ref={overlayCanvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
         />
+
+        {/* Phase 7 Interactive Free Transform Gizmo & 4-Corner / 3×3 / 4×4 Mesh Warp Overlays */}
+        <FreeTransformOverlay engine={engine} snap={snap} />
+        <MeshWarpOverlay engine={engine} snap={snap} />
 
         {/* Interactive Top & Left Rulers + Drag-to-Create Guides Overlay (Phase 6) */}
         <RulersAndGuidesOverlay

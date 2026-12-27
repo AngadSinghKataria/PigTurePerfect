@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
+import { FreeTransformControlBar } from './transform/FreeTransformOverlay';
+import { MeshWarpControlBar } from './transform/MeshWarpOverlay';
 
 interface ContextualActionBarProps {
   engine: StudioEngine;
@@ -20,6 +22,16 @@ interface ContextualActionBarProps {
 }
 
 export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine, snap }) => {
+  // 0. Active Phase 7 Free Transform HUD & 9-point Anchor Bar
+  if (snap.freeTransformActive) {
+    return <FreeTransformControlBar engine={engine} snap={snap} />;
+  }
+
+  // 0b. Active Phase 7 4-Corner Perspective & 3×3 / 4×4 Mesh Warp Preset Bar
+  if (snap.activeTool === 'perspective') {
+    return <MeshWarpControlBar engine={engine} snap={snap} />;
+  }
+
   // 1. Active Crop & Straighten contextual controls
   if (snap.activeTool === 'crop' && snap.cropDraft) {
     const draft = snap.cropDraft;
@@ -373,6 +385,22 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine
           className="rounded-lg border border-[#3B1F16] bg-white px-2 py-0.5 text-[11px] font-extrabold hover:bg-[#FFD23F]"
         >
           + Shape
+        </button>
+        <button
+          type="button"
+          onClick={() => engine.startFreeTransform()}
+          data-contextual-free-transform
+          className="rounded-lg border border-[#3B1F16] bg-white px-2 py-0.5 text-[11px] font-extrabold hover:bg-[#FFD23F]"
+        >
+          Transform
+        </button>
+        <button
+          type="button"
+          onClick={() => engine.setLiquifyModalOpen(true)}
+          data-contextual-liquify
+          className="rounded-lg border border-[#3B1F16] bg-white px-2 py-0.5 text-[11px] font-extrabold hover:bg-[#FFF0F6]"
+        >
+          Liquify
         </button>
         <button
           type="button"

@@ -11,8 +11,10 @@ export interface ToolDefinition {
   group: ToolGroup;
   icon:
     | 'move'
+    | 'free-transform'
     | 'crop'
     | 'perspective'
+    | 'liquify'
     | 'mask-paint'
     | 'sel-rect'
     | 'sel-ellipse'
@@ -273,6 +275,17 @@ export function registerPhase1Defaults(): void {
       order: 10,
     },
     {
+      id: 'free-transform',
+      label: 'Transform',
+      proLabel: 'Free Transform (⌘T)',
+      tooltip: 'Resize, spin, pivot, flip, skew, or free-distort the active layer (Cmd/Ctrl+T)',
+      shortcut: '⌘T',
+      group: 'transform',
+      icon: 'free-transform',
+      cursor: 'default',
+      order: 11,
+    },
+    {
       id: 'direct-select',
       label: 'Edit Points',
       proLabel: 'Direct Selection (A)',
@@ -329,13 +342,23 @@ export function registerPhase1Defaults(): void {
     },
     {
       id: 'perspective',
-      label: '3D Tilt',
-      proLabel: 'Perspective Warp',
-      tooltip: 'Drag 4 corners to bend a photo in 3D perspective',
+      label: 'Warp & 3D',
+      proLabel: 'Perspective & Mesh Warp',
+      tooltip: '4-corner 3D Tilt or 3×3 / 4×4 curvy Mesh Warp with 1-click presets',
       group: 'transform',
       icon: 'perspective',
       cursor: 'crosshair',
       order: 30,
+    },
+    {
+      id: 'liquify',
+      label: 'Liquify',
+      proLabel: 'GPU Liquify Studio',
+      tooltip: 'Push, twirl, shrink, pop/bloat & freeze-mask pixels live at 60fps',
+      group: 'transform',
+      icon: 'liquify',
+      cursor: 'crosshair',
+      order: 31,
     },
     {
       id: 'brush',
@@ -665,6 +688,70 @@ export function registerPhase1Defaults(): void {
       category: 'Document',
       shortcut: 'C',
       keywords: ['crop', 'trim', 'straighten', 'rotate', 'horizon', 'aspect'],
+    },
+    {
+      id: 'transform.free',
+      label: 'Free Transform Layer (Resize, Spin, Skew, Distort)',
+      subtitle: '8 handles, draggable pivot, 15° snap, Shift lock, Alt pivot, Cmd/Ctrl corner distort',
+      category: 'Tools',
+      shortcut: '⌘T',
+      keywords: ['free transform', 'transform', 'resize', 'scale', 'rotate', 'spin', 'skew', 'distort', 'pivot', 'flip'],
+    },
+    {
+      id: 'transform.perspective',
+      label: '4-Corner 3D Tilt (Perspective Warp)',
+      subtitle: 'Pin all 4 corners to bend a layer in 60fps GPU 3D perspective',
+      category: 'Tools',
+      keywords: ['perspective', '3d tilt', 'quad', 'corners', 'homography', 'warp'],
+    },
+    {
+      id: 'transform.mesh-3x3',
+      label: '3×3 Mesh Warp (Curvy Bend & Presets)',
+      subtitle: '9 smooth Bezier knots + Arc, Flag, Cylinder, Bulge, Wave, Fish & Shell presets',
+      category: 'Tools',
+      keywords: ['mesh warp', 'warp', '3x3', 'arc', 'flag', 'cylinder', 'bulge', 'wave', 'fish', 'shell', 'bend', 'bezier'],
+    },
+    {
+      id: 'transform.mesh-4x4',
+      label: '4×4 Fine Mesh Warp (16 Control Knots)',
+      subtitle: 'Extra-detailed 16-knot bicubic Coons-Bezier warp mesh',
+      category: 'Tools',
+      keywords: ['mesh warp', 'warp', '4x4', 'fine mesh', 'bezier', 'bend'],
+    },
+    {
+      id: 'transform.liquify',
+      label: 'Liquify Studio (Push, Twirl, Pop, Shrink & Freeze)',
+      subtitle: 'Real-time 60fps GPU sculpting workspace with Freeze protection shield',
+      category: 'Tools',
+      keywords: ['liquify', 'push', 'warp', 'twirl', 'bloat', 'pucker', 'shrink', 'pop', 'freeze', 'reconstruct', 'sculpt'],
+    },
+    {
+      id: 'transform.flip-h',
+      label: 'Flip Layer Sideways (Horizontal)',
+      subtitle: 'Mirror active layer left-to-right around its pivot',
+      category: 'Layers',
+      keywords: ['flip', 'mirror', 'horizontal', 'sideways', 'transform'],
+    },
+    {
+      id: 'transform.flip-v',
+      label: 'Flip Layer Upside Down (Vertical)',
+      subtitle: 'Mirror active layer top-to-bottom around its pivot',
+      category: 'Layers',
+      keywords: ['flip', 'mirror', 'vertical', 'upside down', 'transform'],
+    },
+    {
+      id: 'transform.rotate-90-cw',
+      label: 'Rotate Layer 90° Clockwise',
+      subtitle: 'Quick quarter-turn right around active pivot',
+      category: 'Layers',
+      keywords: ['rotate', '90', 'clockwise', 'cw', 'turn', 'spin'],
+    },
+    {
+      id: 'transform.rotate-90-ccw',
+      label: 'Rotate Layer 90° Counter-Clockwise',
+      subtitle: 'Quick quarter-turn left around active pivot',
+      category: 'Layers',
+      keywords: ['rotate', '90', 'counter-clockwise', 'ccw', 'turn', 'spin'],
     },
     {
       id: 'layer.add-text',
