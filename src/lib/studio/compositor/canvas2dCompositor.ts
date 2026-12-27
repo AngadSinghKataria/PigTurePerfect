@@ -17,6 +17,9 @@ import {
 import { blendChannel27, compositeRgbaBuffers } from './blendShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
 import { applyLayerStylesCpu, featherAlphaBuffer, hasActiveLayerStyles } from './layerStyleShaders';
+import { traceBezierPathToCanvas2D } from '../vector/bezierPath';
+import { drawVectorLayerToCanvas2D } from '../vector/shapeGenerators';
+import { drawTextLayerToCanvas2D } from '../vector/textRenderer';
 
 function clamp255(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
@@ -545,15 +548,26 @@ export function drawLayerBodyToCanvas2D(
   assetStore: AssetStore,
   mipLevel: MipLevel,
   scale = 1,
-  applyRasterMask = true
+  applyRasterMask = true,
+  doc?: StudioDocument
 ): void {
   const sw = Math.max(1, Math.round(docW * scale));
   const sh = Math.max(1, Math.round(docH * scale));
   ctx.save();
   ctx.scale(scale, scale);
 
-  if (layer.mask?.enabled && layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
-    applyVectorMaskClip(ctx, layer.mask.vectorPreset, docW, docH);
+  if (layer.mask?.enabled) {
+    if (layer.mask.vectorPath && layer.mask.vectorPath.anchors.length >= 2) {
+      ctx.save();
+      const ox = layer.mask.offsetX ?? 0;
+      const oy = layer.mask.offsetY ?? 0;
+      if (ox !== 0 || oy !== 0) ctx.translate(ox, oy);
+      traceBezierPathToCanvas2D(ctx, layer.mask.vectorPath);
+      ctx.restore();
+      ctx.clip('evenodd');
+    } else if (layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
+      applyVectorMaskClip(ctx, layer.mask.vectorPreset, docW, docH);
+    }
   }
 
   const tr = layer.transform;
@@ -668,75 +682,9 @@ export function drawLayerBodyToCanvas2D(
       }
     }
   } else if (layer.kind === 'vector' && layer.vector) {
-    const v = layer.vector;
-    ctx.translate(tr.x, tr.y);
-    ctx.rotate((tr.rotation * Math.PI) / 180);
-    ctx.scale((tr.flipH ? -1 : 1) * tr.scaleX, (tr.flipV ? -1 : 1) * tr.scaleY);
-    const vw = v.width;
-    const vh = v.height;
-    ctx.fillStyle = v.fillColor;
-    ctx.strokeStyle = v.strokeColor;
-    ctx.lineWidth = v.strokeWidth;
-    ctx.beginPath();
-    if (v.shapeType === 'circle') {
-      ctx.ellipse(0, 0, vw / 2, vh / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (v.strokeWidth > 0) ctx.stroke();
-    } else if (v.shapeType === 'star') {
-      for (let i = 0; i < 10; i++) {
-        const r = i % 2 === 0 ? vw / 2 : vw / 4.2;
-        const a = (i * Math.PI) / 5 - Math.PI / 2;
-        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      ctx.closePath();
-      ctx.fill();
-      if (v.strokeWidth > 0) ctx.stroke();
-    } else if (v.shapeType === 'speech') {
-      ctx.roundRect(-vw / 2, -vh / 2, vw, vh * 0.78, 22);
-      ctx.moveTo(-vw * 0.18, vh * 0.28);
-      ctx.lineTo(-vw * 0.34, vh * 0.52);
-      ctx.lineTo(0, vh * 0.28);
-      ctx.fill();
-      if (v.strokeWidth > 0) ctx.stroke();
-    } else if (v.shapeType === 'pig') {
-      ctx.ellipse(0, 0, vw * 0.45, vh * 0.38, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (v.strokeWidth > 0) ctx.stroke();
-      ctx.fillStyle = v.strokeColor || '#3B1F16';
-      ctx.beginPath();
-      ctx.ellipse(-vw * 0.15, 0, vw * 0.08, vh * 0.13, 0, 0, Math.PI * 2);
-      ctx.ellipse(vw * 0.15, 0, vw * 0.08, vh * 0.13, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.roundRect(-vw / 2, -vh / 2, vw, vh, v.cornerRadius ?? 16);
-      ctx.fill();
-      if (v.strokeWidth > 0) ctx.stroke();
-    }
+    drawVectorLayerToCanvas2D(ctx, layer.vector, tr);
   } else if (layer.kind === 'text' && layer.text) {
-    const t = layer.text;
-    ctx.translate(tr.x, tr.y);
-    ctx.rotate((tr.rotation * Math.PI) / 180);
-    ctx.scale((tr.flipH ? -1 : 1) * tr.scaleX, (tr.flipV ? -1 : 1) * tr.scaleY);
-    const weight = t.fontWeight ?? 800;
-    const style = t.fontStyle ?? 'normal';
-    ctx.font = `${style} ${weight} ${t.fontSize}px "${t.fontFamily}", sans-serif`;
-    ctx.textAlign = t.align ?? 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    const lines = (t.text || 'Oink!').split('\n');
-    const lineH = t.fontSize * (t.lineHeight ?? 1.18);
-    const startY = -((lines.length - 1) * lineH) / 2;
-    lines.forEach((line, idx) => {
-      const ly = startY + idx * lineH;
-      if (t.strokeWidth > 0) {
-        ctx.lineWidth = t.strokeWidth;
-        ctx.strokeStyle = t.strokeColor;
-        ctx.strokeText(line, 0, ly);
-      }
-      ctx.fillStyle = t.fillColor;
-      ctx.fillText(line, 0, ly);
-    });
+    drawTextLayerToCanvas2D(ctx, layer.text, tr, doc);
   }
 
   ctx.restore();
@@ -782,7 +730,7 @@ export function renderLayerThumbnailDataUrl(
     tmp.width = drawW;
     tmp.height = drawH;
     const tctx = tmp.getContext('2d')!;
-    drawLayerBodyToCanvas2D(tctx, layer, doc.width, doc.height, tileStore, assetStore, 0.25, scale, false);
+    drawLayerBodyToCanvas2D(tctx, layer, doc.width, doc.height, tileStore, assetStore, 0.25, scale, false, doc);
     ctx.drawImage(tmp, Math.floor((tw - drawW) / 2), Math.floor((th - drawH) / 2));
     return c.toDataURL('image/png');
   } catch {
@@ -838,6 +786,17 @@ export function renderMaskThumbnailDataUrl(
         ctx.clearRect(0, 0, tw, th);
         ctx.drawImage(tmp, Math.floor((tw - dw) / 2), Math.floor((th - dh) / 2));
       }
+    } else if (layer.mask.vectorPath && layer.mask.vectorPath.anchors.length >= 2) {
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(0, 0, tw, th);
+      ctx.save();
+      const s = Math.min(tw / Math.max(1, doc.width), th / Math.max(1, doc.height));
+      ctx.translate((tw - doc.width * s) / 2, (th - doc.height * s) / 2);
+      ctx.scale(s, s);
+      traceBezierPathToCanvas2D(ctx, layer.mask.vectorPath);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill('evenodd');
+      ctx.restore();
     } else if (layer.mask.vectorPreset && layer.mask.vectorPreset !== 'none') {
       ctx.fillStyle = '#111111';
       ctx.fillRect(0, 0, tw, th);
@@ -1096,7 +1055,7 @@ export class Canvas2DCompositor implements StudioCompositor {
       this.layerCanvas = this.ensureCanvas(this.layerCanvas, w, h);
       const lctx = this.layerCanvas.getContext('2d')!;
       lctx.clearRect(0, 0, w, h);
-      drawLayerBodyToCanvas2D(lctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, true);
+      drawLayerBodyToCanvas2D(lctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, true, doc);
 
       // Check if we need pixel readback for clipping base or fx
       const nextIdx = ids.indexOf(id) + 1;
@@ -1317,7 +1276,7 @@ export class Canvas2DCompositor implements StudioCompositor {
     const layer = doc.layersById[layerId];
     if (!layer) return out;
     const ctx = out.getContext('2d')!;
-    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, true);
+    drawLayerBodyToCanvas2D(ctx, layer, doc.width, doc.height, tileStore, assetStore, 1, 1, true, doc);
     if (hasActiveLayerStyles(layer.styles)) {
       const img = ctx.getImageData(0, 0, doc.width, doc.height);
       const styled = applyLayerStylesCpu(

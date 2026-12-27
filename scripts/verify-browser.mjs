@@ -409,6 +409,94 @@ try {
   await page.locator('[data-refine-edge-apply]').click();
   await page.locator('[data-refine-edge-modal]').waitFor({ state: 'hidden', timeout: 8000 });
 
+  // PigTure Studio Pro — Phase 6 E2E (Cubic Bezier Pen, Parametric Vector Shapes, Warped Typography + WCAG, Rulers/Guides & Smart Snapping)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // 1) Enable Rulers & Add Horizontal + Vertical Guides + Grid
+  await page.locator('[data-studio-rulers-toggle]').click();
+  await page.locator('[data-studio-rulers]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-inspector-tab="guides"]').click();
+  await page.locator('[data-guides-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-add-guide="h"]').click();
+  await page.locator('[data-add-guide="v"]').click();
+  const guideCount = await page.locator('[data-guide-row]').count();
+  if (guideCount < 2) {
+    errors.push(`Phase 6 expected >=2 guides after adding H/V center guides, found ${guideCount}`);
+  }
+
+  // 2) Add Parametric Vector Shapes (Speech Bubble + Piggy Sticker) + Unlock Bezier Anchors + Import SVG Path
+  await page.locator('[data-inspector-tab="vector"]').click();
+  await page.locator('[data-vector-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-add-shape="speech"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-add-shape="star"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-path-boolean="union"]').click();
+  await page.waitForTimeout(200);
+  await page.locator('[data-add-shape="pig"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-convert-shape-to-path]').click();
+  await page.waitForTimeout(200);
+
+  // 3) Select Comic Title Text layer, open Type tab, apply Rainbow Arc Text Warp & verify live WCAG contrast badge
+  await page.locator('[data-inspector-tab="layers"]').click();
+  await page.locator('[data-layer-kind="text"]').first().click();
+  await page.locator('[data-inspector-tab="text"]').click();
+  await page.locator('[data-text-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-text-warp="arc"]').click();
+  await page.waitForTimeout(200);
+  const wcagText = (await page.locator('[data-wcag-badge]').textContent()) || '';
+  if (!wcagText.includes('WCAG')) {
+    errors.push(`Phase 6 WCAG readability badge missing expected label, got "${wcagText}"`);
+  }
+
+  // 4) Switch to Vector layer with Direct Selection (A) so Bezier anchors/handles, Rulers, Guides & Warped Typography all show cleanly!
+  await page.locator('[data-inspector-tab="layers"]').click();
+  await page.locator('[data-layer-kind="vector"]').last().click();
+  await page.locator('[data-tool-id="direct-select"]').click();
+  await page.locator('[data-inspector-tab="text"]').click();
+  await page.locator('[data-inspector-tab="layers"]').click();
+  await page.locator('[data-layer-kind="text"]').first().click();
+  await page.locator('[data-inspector-tab="text"]').click();
+  await page.waitForTimeout(200);
+
+  // Verify magnetic smart snapping by dragging slightly on Move tool over the stage
+  await page.locator('[data-tool-id="move"]').click();
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(250);
+
+  const p6Canvas = page.locator('[data-studio-viewport] canvas').first();
+  const p6Box = await p6Canvas.boundingBox();
+  if (p6Box && p6Box.width > 120) {
+    // Move text slightly near center so smart snap engages cleanly
+    await page.mouse.move(p6Box.x + p6Box.width * 0.5, p6Box.y + p6Box.height * 0.25);
+    await page.mouse.down();
+    await page.mouse.move(p6Box.x + p6Box.width * 0.51, p6Box.y + p6Box.height * 0.26, { steps: 4 });
+    await page.mouse.up();
+  }
+
+  // Switch back to Vector tab + Direct Selection on topmost visible Piggy Bezier layer so its 10 Bezier anchors, Rulers, Guides & Warped Text shine together!
+  await page.locator('[data-inspector-tab="layers"]').click();
+  await page.locator('[data-layer-kind="vector"]').first().click();
+  await page.locator('[data-tool-id="direct-select"]').click();
+  await page.locator('[data-inspector-tab="vector"]').click();
+  await page.waitForTimeout(300);
+
+  const p6Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (p6Overflow) {
+    errors.push('Desktop horizontal overflow on /studio/ (Phase 6 Rulers + Vector + Text)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase6-vector-text-guides.png'), fullPage: false });
+  saveShotCopy('studio-phase6-vector-text-guides.png');
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
@@ -1058,6 +1146,20 @@ try {
     }));
     if (selVpCheck.scrollW > selVpCheck.innerW + 1) {
       errors.push(`Studio (${vpLabel}) Phase 4 Selection+Cutout horizontal overflow: ${selVpCheck.scrollW} > ${selVpCheck.innerW}`);
+    }
+
+    // Phase 6: Verify Rulers + Vector / Type / Guides tabs have zero horizontal overflow on tablet/mobile
+    await vpPage.locator('[data-studio-rulers-toggle]').click();
+    for (const tabId of ['vector', 'text', 'guides']) {
+      await vpPage.locator(`[data-inspector-tab="${tabId}"]`).click();
+      await vpPage.waitForTimeout(120);
+      const p6VpCheck = await vpPage.evaluate(() => ({
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+      }));
+      if (p6VpCheck.scrollW > p6VpCheck.innerW + 1) {
+        errors.push(`Studio (${vpLabel}) Phase 6 ${tabId} tab horizontal overflow: ${p6VpCheck.scrollW} > ${p6VpCheck.innerW}`);
+      }
     }
 
     if (vp.width === 390) {

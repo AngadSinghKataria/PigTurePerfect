@@ -374,6 +374,7 @@ export class WebGL2Compositor implements StudioCompositor {
 
   private buildLayerSignature(
     layer: StudioLayerNode,
+    doc: StudioDocument,
     tileStore: TileStore,
     assetStore: AssetStore,
     workW: number,
@@ -384,6 +385,8 @@ export class WebGL2Compositor implements StudioCompositor {
     const tileVer = layer.tileLayerId
       ? tileStore.getLayerTiles(layer.tileLayerId).reduce((acc, t) => acc + t.version, 0)
       : 0;
+    const attachedPathLayer =
+      layer.kind === 'text' && layer.text?.pathLayerId ? doc.layersById[layer.text.pathLayerId] : undefined;
     return JSON.stringify({
       w: workW,
       h: workH,
@@ -392,8 +395,10 @@ export class WebGL2Compositor implements StudioCompositor {
       t: layer.transform,
       v: layer.vector,
       tx: layer.text,
+      tp: attachedPathLayer ? { tr: attachedPathLayer.transform, v: attachedPathLayer.vector } : undefined,
       f: layer.fill,
       vp: layer.mask?.enabled ? layer.mask.vectorPreset : 'none',
+      vpath: layer.mask?.enabled ? layer.mask.vectorPath?.svgPath : undefined,
       av: assetVer,
       tv: tileVer,
     });
@@ -949,7 +954,7 @@ export class WebGL2Compositor implements StudioCompositor {
       }
     }
 
-    const sig = this.buildLayerSignature(layer, tileStore, assetStore, cw, ch, mipLevel);
+    const sig = this.buildLayerSignature(layer, doc, tileStore, assetStore, cw, ch, mipLevel);
     const cached = this.layerTexCache.get(layer.id);
     if (cached && cached.signature === sig) {
       return cached.tex;
@@ -961,7 +966,7 @@ export class WebGL2Compositor implements StudioCompositor {
     }
     const sctx = this.scratchLayerCanvas.getContext('2d')!;
     sctx.clearRect(0, 0, cw, ch);
-    drawLayerBodyToCanvas2D(sctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, false);
+    drawLayerBodyToCanvas2D(sctx, layer, doc.width, doc.height, tileStore, assetStore, mipLevel, scale, false, doc);
     return this.uploadCanvasTexture(gl, this.layerTexCache, layer.id, sig, this.scratchLayerCanvas);
   }
 

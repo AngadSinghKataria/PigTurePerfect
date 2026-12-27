@@ -11,6 +11,9 @@ import {
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
 import { panelRegistry } from '@/lib/studio/registries';
 import { LayerStackPanel } from './layers/LayerStackPanel';
+import { GuidesAndAlignInspector } from './vector/RulersAndGuidesOverlay';
+import { TextInspector } from './vector/TextInspector';
+import { VectorShapeInspector } from './vector/VectorShapeInspector';
 
 interface RightInspectorDockProps {
   engine: StudioEngine;
@@ -51,6 +54,15 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB 1: FULL LAYER STACK, GROUPS, 27 BLEND MODES, MASKS & LIVE FX */}
       {activeTab === 'layers' && <LayerStackPanel engine={engine} snap={snap} />}
+
+      {/* TAB: SHAPES, BEZIER PEN & PATH BOOLEANS (Phase 6) */}
+      {activeTab === 'vector' && <VectorShapeInspector engine={engine} snap={snap} />}
+
+      {/* TAB: PRO TYPOGRAPHY, TEXT WARP & WCAG (Phase 6) */}
+      {activeTab === 'text' && <TextInspector engine={engine} snap={snap} />}
+
+      {/* TAB: RULERS, GUIDES, GRID & ALIGN/DISTRIBUTE (Phase 6) */}
+      {activeTab === 'guides' && <GuidesAndAlignInspector engine={engine} snap={snap} />}
 
       {/* TAB 2: CUTOUT & CANVAS */}
       {activeTab === 'cutout' && (

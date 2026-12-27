@@ -1,11 +1,23 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import type { SelectionCombineMode } from '@/lib/engines/selection';
 import { docToScreen, PIXEL_GRID_ZOOM_THRESHOLD, screenToDoc } from '@/lib/studio/camera';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
+import { getLayerDocBounds } from '@/lib/studio/guides/snapping';
 import { toolRegistry } from '@/lib/studio/registries';
 import { drawSelectionContourAnts } from '@/lib/studio/selection/contourAnts';
-import { isLayerLocked } from '@/lib/studio/types';
+import { flattenLayerIdsBottomToTop, isLayerLocked, type VectorPathData } from '@/lib/studio/types';
+import {
+  getSegmentControlPoints,
+  getSegmentCount,
+  hasInHandle,
+  hasOutHandle,
+  hitTestBezierPath,
+  inverseTransformPointForLayer,
+  transformPathByLayer,
+} from '@/lib/studio/vector/bezierPath';
+import { resolveVectorShapePath } from '@/lib/studio/vector/shapeGenerators';
+import { RULER_THICKNESS, RulersAndGuidesOverlay } from './vector/RulersAndGuidesOverlay';
 
 interface CanvasViewportProps {
   engine: StudioEngine;
@@ -48,7 +60,12 @@ type DragSession =
       origW: number;
       origH: number;
     }
-  | { type: 'split-curtain' };
+  | { type: 'split-curtain' }
+  | { type: 'guide-move'; guideId: string; axis: 'h' | 'v' }
+  | { type: 'pen-handle' }
+  | { type: 'vec-anchor'; index: number }
+  | { type: 'vec-handle'; index: number; handle: 'in' | 'out' }
+  | { type: 'shape-draw'; startDocX: number; startDocY: number; curDocX: number; curDocY: number };
 
 function computeMarqueeRect(
   startX: number,
@@ -110,6 +127,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<DragSession | null>(null);
   const hoverDocRef = useRef<{ x: number; y: number } | null>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 640, height: 440 });
+  const [rulerCursorPt, setRulerCursorPt] = useState<{ x: number; y: number } | null>(null);
 
   // Attach & observe responsive viewport size
   useEffect(() => {
@@ -121,6 +140,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       const rect = el.getBoundingClientRect();
       const w = Math.max(120, Math.floor(rect.width));
       const h = Math.max(240, Math.floor(rect.height));
+      setViewportSize({ width: w, height: h });
       engine.attachViewport(stage, w, h);
       const ov = overlayCanvasRef.current;
       if (ov) {
@@ -135,6 +155,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       const rect = el.getBoundingClientRect();
       const w = Math.max(120, Math.floor(rect.width));
       const h = Math.max(240, Math.floor(rect.height));
+      setViewportSize({ width: w, height: h });
       engine.resizeViewport(w, h);
       const ov = overlayCanvasRef.current;
       if (ov) {
@@ -202,14 +223,16 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       const docScreenW = docW * cam.zoom;
       const docScreenH = docH * cam.zoom;
 
-      // 1. Alignment Grid
+      // 1. Customizable Alignment Grid (Phase 6)
       if (s.showGrid) {
+        const gc = s.gridConfig;
         ctx.save();
         ctx.beginPath();
         ctx.rect(docOrigin.x, docOrigin.y, docScreenW, docScreenH);
         ctx.clip();
-        const step = Math.max(50, Math.round(Math.min(docW, docH) / 12 / 10) * 10);
-        ctx.strokeStyle = 'rgba(59, 31, 22, 0.22)';
+        const step = Math.max(8, gc.spacing || 50);
+        ctx.globalAlpha = gc.opacity ?? 0.22;
+        ctx.strokeStyle = gc.color || '#3B1F16';
         ctx.lineWidth = 1;
         for (let x = step; x < docW; x += step) {
           const sx = docOrigin.x + x * cam.zoom;
@@ -225,6 +248,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           ctx.lineTo(docOrigin.x + docScreenW, sy);
           ctx.stroke();
         }
+        ctx.globalAlpha = 1;
         ctx.strokeStyle = 'rgba(255, 84, 112, 0.55)';
         ctx.beginPath();
         ctx.moveTo(docOrigin.x + docScreenW / 2, docOrigin.y);
@@ -232,6 +256,120 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.moveTo(docOrigin.x, docOrigin.y + docScreenH / 2);
         ctx.lineTo(docOrigin.x + docScreenW, docOrigin.y + docScreenH / 2);
         ctx.stroke();
+        ctx.restore();
+      }
+
+      // 1b. Draggable User Guides (Phase 6)
+      if (s.doc.guides.length > 0) {
+        ctx.save();
+        const rulerOffset = s.showRulers ? RULER_THICKNESS : 0;
+        for (const g of s.doc.guides) {
+          ctx.strokeStyle = '#0EA5E9';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([6, 3]);
+          ctx.beginPath();
+          if (g.axis === 'v') {
+            const sx = docToScreen(cam, g.position, 0).x;
+            ctx.moveTo(sx, rulerOffset);
+            ctx.lineTo(sx, cssH);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#0EA5E9';
+            ctx.fillRect(sx + 3, rulerOffset + 4, 34, 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '800 9px "Nunito", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${Math.round(g.position)}`, sx + 20, rulerOffset + 11);
+          } else {
+            const sy = docToScreen(cam, 0, g.position).y;
+            ctx.moveTo(rulerOffset, sy);
+            ctx.lineTo(cssW, sy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#0EA5E9';
+            ctx.fillRect(rulerOffset + 4, sy + 3, 34, 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '800 9px "Nunito", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${Math.round(g.position)}`, rulerOffset + 21, sy + 10);
+          }
+        }
+        ctx.restore();
+      }
+
+      // 1c. Magnetic Smart Guides & Pink Equal-Spacing Distance Badges (Phase 6)
+      if (s.activeSmartGuides.length > 0 || s.activeSpacingIndicators.length > 0) {
+        ctx.save();
+        for (const sg of s.activeSmartGuides) {
+          ctx.strokeStyle = '#FF5470';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash(sg.source === 'canvas' ? [] : [4, 3]);
+          ctx.beginPath();
+          if (sg.axis === 'v') {
+            const p0 = docToScreen(cam, sg.position, sg.start);
+            const p1 = docToScreen(cam, sg.position, sg.end);
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+          } else {
+            const p0 = docToScreen(cam, sg.start, sg.position);
+            const p1 = docToScreen(cam, sg.end, sg.position);
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+          }
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const sp of s.activeSpacingIndicators) {
+          ctx.strokeStyle = '#FF5470';
+          ctx.lineWidth = 1.8;
+          if (sp.axis === 'h') {
+            const p0 = docToScreen(cam, sp.start, sp.crossPos);
+            const p1 = docToScreen(cam, sp.end, sp.crossPos);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.moveTo(p0.x, p0.y - 5);
+            ctx.lineTo(p0.x, p0.y + 5);
+            ctx.moveTo(p1.x, p1.y - 5);
+            ctx.lineTo(p1.x, p1.y + 5);
+            ctx.stroke();
+            const mx = (p0.x + p1.x) * 0.5;
+            const my = p0.y - 12;
+            const badge = `${sp.gapPx}px`;
+            ctx.font = '800 9px "Fredoka", sans-serif';
+            const bw = ctx.measureText(badge).width + 10;
+            ctx.fillStyle = '#FF5470';
+            ctx.fillRect(mx - bw / 2, my - 7, bw, 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(badge, mx, my);
+          } else {
+            const p0 = docToScreen(cam, sp.crossPos, sp.start);
+            const p1 = docToScreen(cam, sp.crossPos, sp.end);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.moveTo(p0.x - 5, p0.y);
+            ctx.lineTo(p0.x + 5, p0.y);
+            ctx.moveTo(p1.x - 5, p1.y);
+            ctx.lineTo(p1.x + 5, p1.y);
+            ctx.stroke();
+            const mx = p0.x + 22;
+            const my = (p0.y + p1.y) * 0.5;
+            const badge = `${sp.gapPx}px`;
+            ctx.font = '800 9px "Fredoka", sans-serif';
+            const bw = ctx.measureText(badge).width + 10;
+            ctx.fillStyle = '#FF5470';
+            ctx.fillRect(mx - bw / 2, my - 7, bw, 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(badge, mx, my);
+          }
+        }
         ctx.restore();
       }
 
@@ -481,6 +619,131 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.restore();
       }
 
+      // 4d. Cubic Bezier Pen Draft Path & Direct Selection (A) Live Anchors/Handles (Phase 6)
+      const drawEditableBezierOverlay = (
+        docPath: VectorPathData,
+        selectedIdx: number | null,
+        showRubberBand: boolean
+      ) => {
+        if (docPath.anchors.length === 0) return;
+        ctx.save();
+        // Trace cubic Bezier wireframe
+        ctx.strokeStyle = '#0EA5E9';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const segCount = getSegmentCount(docPath);
+        if (segCount > 0) {
+          const firstS = docToScreen(cam, docPath.anchors[0].x, docPath.anchors[0].y);
+          ctx.moveTo(firstS.x, firstS.y);
+          for (let i = 0; i < segCount; i++) {
+            const cps = getSegmentControlPoints(docPath, i);
+            if (!cps) continue;
+            const c1 = docToScreen(cam, cps[1].x, cps[1].y);
+            const c2 = docToScreen(cam, cps[2].x, cps[2].y);
+            const p3 = docToScreen(cam, cps[3].x, cps[3].y);
+            ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p3.x, p3.y);
+          }
+          if (docPath.closed) ctx.closePath();
+          ctx.stroke();
+        }
+
+        // Rubber-band line while drawing with Pen tool
+        const hoverPt = hoverDocRef.current;
+        if (showRubberBand && hoverPt && !docPath.closed) {
+          const last = docPath.anchors[docPath.anchors.length - 1];
+          const sl = docToScreen(cam, last.x, last.y);
+          const sh = docToScreen(cam, hoverPt.x, hoverPt.y);
+          ctx.strokeStyle = '#FF5470';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(sl.x, sl.y);
+          ctx.lineTo(sh.x, sh.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Draw handles & anchor squares
+        for (let i = 0; i < docPath.anchors.length; i++) {
+          const a = docPath.anchors[i];
+          const sa = docToScreen(cam, a.x, a.y);
+          const isSel = selectedIdx === i;
+
+          if (hasInHandle(a)) {
+            const si = docToScreen(cam, a.inX!, a.inY!);
+            ctx.strokeStyle = '#FF5470';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(si.x, si.y);
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#FF5470';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(si.x, si.y, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          if (hasOutHandle(a)) {
+            const so = docToScreen(cam, a.outX!, a.outY!);
+            ctx.strokeStyle = '#FF5470';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(so.x, so.y);
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#FF5470';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(so.x, so.y, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          const sz = isSel ? 5.5 : 4.2;
+          ctx.fillStyle = i === 0 && showRubberBand ? '#57CC99' : isSel ? '#FF5470' : '#FFD23F';
+          ctx.strokeStyle = '#3B1F16';
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(sa.x - sz, sa.y - sz, sz * 2, sz * 2);
+          ctx.strokeRect(sa.x - sz, sa.y - sz, sz * 2, sz * 2);
+        }
+        ctx.restore();
+      };
+
+      if (s.penDraftPath && s.penDraftPath.anchors.length > 0) {
+        drawEditableBezierOverlay(s.penDraftPath, s.selectedAnchorIndex, true);
+      }
+
+      const activeLayerForVec = engine.getActiveLayer();
+      if (
+        (s.activeTool === 'direct-select' || (s.activeTool === 'vec-pen' && !s.penDraftPath)) &&
+        activeLayerForVec?.kind === 'vector' &&
+        activeLayerForVec.vector
+      ) {
+        const localPath = resolveVectorShapePath(activeLayerForVec.vector);
+        const docPath = transformPathByLayer(localPath, activeLayerForVec.transform);
+        drawEditableBezierOverlay(docPath, s.selectedAnchorIndex, false);
+      }
+
+      if (drag?.type === 'shape-draw') {
+        const x0 = Math.min(drag.startDocX, drag.curDocX);
+        const y0 = Math.min(drag.startDocY, drag.curDocY);
+        const w = Math.abs(drag.curDocX - drag.startDocX);
+        const h = Math.abs(drag.curDocY - drag.startDocY);
+        const tl = docToScreen(cam, x0, y0);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 133, 179, 0.2)';
+        ctx.strokeStyle = '#FF5470';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.fillRect(tl.x, tl.y, w * cam.zoom, h * cam.zoom);
+        ctx.strokeRect(tl.x, tl.y, w * cam.zoom, h * cam.zoom);
+        ctx.restore();
+      }
+
       // 5. 4-Corner Perspective Warp Handles (3D Tilt)
       const activeLayer = engine.getActiveLayer();
       if (s.activeTool === 'perspective' && activeLayer?.kind === 'image' && activeLayer.transform.warpPoints) {
@@ -630,11 +893,69 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     snap.quickBrushSize,
     snap.quickBrushMode,
     snap.maskBrushSize,
+    snap.showRulers,
+    snap.gridConfig,
+    snap.doc.guides,
+    snap.activeSmartGuides,
+    snap.activeSpacingIndicators,
+    snap.penDraftPath,
+    snap.selectedAnchorIndex,
+    snap.activeLayerId,
   ]);
 
   const getLocalScreenPt = (e: PointerEvent | React.PointerEvent) => {
     const rect = containerRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  const startRulerGuideDrag = (axis: 'h' | 'v', initialClientX: number, initialClientY: number) => {
+    const el = containerRef.current;
+    if (!el || snap.doc.guidesLocked) return;
+    const rect = el.getBoundingClientRect();
+    const s = engine.getSnapshot();
+    const docPt = screenToDoc(s.camera, initialClientX - rect.left, initialClientY - rect.top);
+    const initialPos = axis === 'v' ? Math.max(0, Math.min(s.doc.width, docPt.x)) : Math.max(0, Math.min(s.doc.height, docPt.y));
+    const guideId = engine.addGuide(axis, initialPos);
+
+    const onWinMove = (ev: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const cur = engine.getSnapshot();
+      const pt = screenToDoc(cur.camera, ev.clientX - r.left, ev.clientY - r.top);
+      engine.moveGuide(guideId, axis === 'v' ? pt.x : pt.y, false);
+    };
+
+    const onWinUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      const r = el.getBoundingClientRect();
+      const localX = ev.clientX - r.left;
+      const localY = ev.clientY - r.top;
+      // Dropping back onto the ruler band deletes the guide cleanly!
+      if ((axis === 'h' && localY <= RULER_THICKNESS + 4) || (axis === 'v' && localX <= RULER_THICKNESS + 4)) {
+        engine.removeGuide(guideId);
+        return;
+      }
+      const cur = engine.getSnapshot();
+      const pt = screenToDoc(cur.camera, localX, localY);
+      engine.moveGuide(guideId, axis === 'v' ? pt.x : pt.y, true);
+    };
+
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', onWinUp);
+  };
+
+  const findTopTextLayerAt = (docPt: { x: number; y: number }): string | null => {
+    const s = engine.getSnapshot();
+    const ids = flattenLayerIdsBottomToTop(s.doc);
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const l = s.doc.layersById[ids[i]];
+      if (!l || !l.visible || l.kind !== 'text') continue;
+      const b = getLayerDocBounds(l, s.doc, engine.assetStore);
+      if (docPt.x >= b.left - 12 && docPt.x <= b.right + 12 && docPt.y >= b.top - 12 && docPt.y <= b.bottom + 12) {
+        return l.id;
+      }
+    }
+    return null;
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -645,6 +966,30 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     const clampedX = Math.max(0, Math.min(s.doc.width - 1, docPt.x));
     const clampedY = Math.max(0, Math.min(s.doc.height - 1, docPt.y));
     hoverDocRef.current = { x: clampedX, y: clampedY };
+
+    // Close inline text editor when clicking outside it
+    if (s.inlineTextEditLayerId) {
+      engine.stopInlineTextEdit();
+    }
+
+    // Check existing draggable Guide lines when using Move tool (and guides unlocked)
+    if (s.activeTool === 'move' && !s.doc.guidesLocked && s.doc.guides.length > 0) {
+      for (const g of s.doc.guides) {
+        if (g.axis === 'v') {
+          const gx = docToScreen(s.camera, g.position, 0).x;
+          if (Math.abs(sp.x - gx) <= 7) {
+            dragRef.current = { type: 'guide-move', guideId: g.id, axis: 'v' };
+            return;
+          }
+        } else {
+          const gy = docToScreen(s.camera, 0, g.position).y;
+          if (Math.abs(sp.y - gy) <= 7) {
+            dragRef.current = { type: 'guide-move', guideId: g.id, axis: 'h' };
+            return;
+          }
+        }
+      }
+    }
 
     // Check Split Curtain handle first when split view is ON
     if (s.splitBeforeAfter.enabled) {
@@ -724,6 +1069,60 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         origX: activeLayer.transform.x,
         origY: activeLayer.transform.y,
       };
+    } else if (s.activeTool === 'vec-pen') {
+      // Close Bezier path when clicking first anchor with >=2 anchors
+      if (s.penDraftPath && s.penDraftPath.anchors.length >= 2) {
+        const first = s.penDraftPath.anchors[0];
+        const firstSc = docToScreen(s.camera, first.x, first.y);
+        if (Math.hypot(firstSc.x - sp.x, firstSc.y - sp.y) <= 13) {
+          engine.closePenDraftPath();
+          return;
+        }
+      }
+      engine.startOrAddPenAnchor(docPt.x, docPt.y);
+      dragRef.current = { type: 'pen-handle' };
+    } else if (s.activeTool === 'direct-select' && activeLayer?.kind === 'vector' && activeLayer.vector) {
+      const localPath = resolveVectorShapePath(activeLayer.vector);
+      const localPt = inverseTransformPointForLayer(docPt, activeLayer.transform);
+      const hitRad = 12 / Math.max(0.25, s.camera.zoom * Math.max(Math.abs(activeLayer.transform.scaleX), 0.25));
+      const hit = hitTestBezierPath(localPath, localPt, hitRad, s.selectedAnchorIndex);
+      if (hit?.type === 'anchor') {
+        engine.selectAnchor(hit.index);
+        if (e.altKey) {
+          const curA = localPath.anchors[hit.index];
+          engine.convertSelectedAnchorMode(curA?.handleMode === 'corner' ? 'smooth' : 'corner');
+        } else {
+          engine.beginInteractiveTransform(`Moved Anchor on ${activeLayer.name}`);
+          dragRef.current = { type: 'vec-anchor', index: hit.index };
+        }
+      } else if (hit?.type === 'in-handle' || hit?.type === 'out-handle') {
+        engine.selectAnchor(hit.index);
+        engine.beginInteractiveTransform(`Adjusted Bezier Handle on ${activeLayer.name}`);
+        dragRef.current = {
+          type: 'vec-handle',
+          index: hit.index,
+          handle: hit.type === 'in-handle' ? 'in' : 'out',
+        };
+      } else if (hit?.type === 'segment') {
+        engine.insertAnchorOnActivePath(hit.segIndex, hit.t);
+      } else {
+        engine.selectAnchor(null);
+      }
+    } else if (s.activeTool === 'vec-shape') {
+      dragRef.current = {
+        type: 'shape-draw',
+        startDocX: clampedX,
+        startDocY: clampedY,
+        curDocX: clampedX,
+        curDocY: clampedY,
+      };
+    } else if (s.activeTool === 'type') {
+      const hitTextId = findTopTextLayerAt(docPt);
+      if (hitTextId) {
+        engine.startInlineTextEdit(hitTextId);
+      } else {
+        engine.addTextLayerAt(clampedX, clampedY);
+      }
     } else if (
       s.activeTool === 'perspective' &&
       activeLayer?.kind === 'image' &&
@@ -811,6 +1210,9 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     const clampedX = Math.max(0, Math.min(s.doc.width - 1, docPt.x));
     const clampedY = Math.max(0, Math.min(s.doc.height - 1, docPt.y));
     hoverDocRef.current = { x: clampedX, y: clampedY };
+    if (s.showRulers) {
+      setRulerCursorPt({ x: docPt.x, y: docPt.y });
+    }
 
     const drag = dragRef.current;
     if (!drag) {
@@ -820,6 +1222,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       } else if (
         s.activeTool === 'sel-quick' ||
         s.activeTool === 'mask-paint' ||
+        (s.activeTool === 'vec-pen' && Boolean(s.penDraftPath)) ||
         ((s.activeTool === 'sel-poly' || s.activeTool === 'sel-pen') && s.polyPoints.length > 0)
       ) {
         engine.requestRender(true);
@@ -874,10 +1277,31 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     }
 
     if (drag.type === 'move') {
-      engine.moveActiveLayerImperative(
+      engine.moveActiveLayerWithSnappingImperative(
         drag.origX + (docPt.x - drag.startDocX),
-        drag.origY + (docPt.y - drag.startDocY)
+        drag.origY + (docPt.y - drag.startDocY),
+        e.altKey
       );
+    } else if (drag.type === 'guide-move') {
+      engine.moveGuide(drag.guideId, drag.axis === 'v' ? docPt.x : docPt.y, false);
+    } else if (drag.type === 'pen-handle') {
+      engine.updateLastPenAnchorHandle(docPt.x, docPt.y, e.altKey);
+    } else if (drag.type === 'vec-anchor') {
+      const layer = engine.getActiveLayer();
+      if (layer?.kind === 'vector') {
+        const local = inverseTransformPointForLayer(docPt, layer.transform);
+        engine.moveActivePathAnchorImperative(drag.index, local.x, local.y);
+      }
+    } else if (drag.type === 'vec-handle') {
+      const layer = engine.getActiveLayer();
+      if (layer?.kind === 'vector') {
+        const local = inverseTransformPointForLayer(docPt, layer.transform);
+        engine.moveActivePathHandleImperative(drag.index, drag.handle, local.x, local.y, e.altKey);
+      }
+    } else if (drag.type === 'shape-draw') {
+      drag.curDocX = clampedX;
+      drag.curDocY = clampedY;
+      engine.requestRender(true);
     } else if (drag.type === 'warp-pin') {
       engine.moveWarpPinImperative(
         drag.pinIdx,
@@ -936,8 +1360,37 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       engine.commitCameraUi();
     } else if (drag.type === 'split-curtain') {
       engine.setSplitRatio(s.splitBeforeAfter.splitRatio, false);
-    } else if (drag.type === 'move' || drag.type === 'warp-pin') {
+    } else if (
+      drag.type === 'move' ||
+      drag.type === 'warp-pin' ||
+      drag.type === 'vec-anchor' ||
+      drag.type === 'vec-handle'
+    ) {
       engine.endInteractiveTransform();
+    } else if (drag.type === 'guide-move') {
+      const rulerBand = s.showRulers ? RULER_THICKNESS + 4 : 4;
+      if (
+        (drag.axis === 'h' && (sp.y <= rulerBand || docPt.y < -16 || docPt.y > s.doc.height + 16)) ||
+        (drag.axis === 'v' && (sp.x <= rulerBand || docPt.x < -16 || docPt.x > s.doc.width + 16))
+      ) {
+        engine.removeGuide(drag.guideId);
+      } else {
+        engine.moveGuide(drag.guideId, drag.axis === 'v' ? docPt.x : docPt.y, true);
+      }
+    } else if (drag.type === 'pen-handle') {
+      engine.requestRender(false);
+    } else if (drag.type === 'shape-draw') {
+      const w = Math.abs(drag.curDocX - drag.startDocX);
+      const h = Math.abs(drag.curDocY - drag.startDocY);
+      const cx = (drag.startDocX + drag.curDocX) * 0.5;
+      const cy = (drag.startDocY + drag.curDocY) * 0.5;
+      engine.addParametricShapeLayer(
+        s.shapeToolPreset,
+        cx,
+        cy,
+        w < 16 ? 180 : w,
+        h < 16 ? 180 : h
+      );
     } else if (drag.type === 'mask-paint') {
       engine.endMaskStroke();
     } else if (drag.type === 'sel-drag') {
@@ -967,19 +1420,48 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
 
   const onPointerLeave = () => {
     hoverDocRef.current = null;
+    if (snap.showRulers) setRulerCursorPt(null);
     if (snap.activeTool === 'sel-quick' || snap.activeTool === 'mask-paint') {
       engine.requestRender(false);
     }
   };
 
-  const onDoubleClick = () => {
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const s = engine.getSnapshot();
     if (s.activeTool === 'sel-magnetic' && s.magneticAnchors.length >= 3) {
       engine.closeMagneticLasso(false);
-    } else if ((s.activeTool === 'sel-poly' || s.activeTool === 'sel-pen') && s.polyPoints.length >= 3) {
+      return;
+    }
+    if ((s.activeTool === 'sel-poly' || s.activeTool === 'sel-pen') && s.polyPoints.length >= 3) {
       engine.closePolyPath(false);
+      return;
+    }
+    if (s.activeTool === 'vec-pen' && s.penDraftPath && s.penDraftPath.anchors.length >= 2) {
+      engine.commitPenDraftAsVectorLayer('both');
+      return;
+    }
+    // Double-click canvas on a Text layer -> open inline multiline text editor
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const docPt = screenToDoc(s.camera, e.clientX - rect.left, e.clientY - rect.top);
+      const hitTextId = findTopTextLayerAt(docPt);
+      if (hitTextId) {
+        engine.startInlineTextEdit(hitTextId);
+        return;
+      }
+      const active = engine.getActiveLayer();
+      if (active?.kind === 'text') {
+        engine.startInlineTextEdit(active.id);
+      }
     }
   };
+
+  const inlineEditLayer =
+    snap.inlineTextEditLayerId ? snap.doc.layersById[snap.inlineTextEditLayerId] ?? null : null;
+  const inlineEditScreenPos =
+    inlineEditLayer?.kind === 'text'
+      ? docToScreen(snap.camera, inlineEditLayer.transform.x, inlineEditLayer.transform.y)
+      : null;
 
   const cursorStyle = snap.spacePanning
     ? 'grab'
@@ -1012,6 +1494,59 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           ref={overlayCanvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
         />
+
+        {/* Interactive Top & Left Rulers + Drag-to-Create Guides Overlay (Phase 6) */}
+        <RulersAndGuidesOverlay
+          engine={engine}
+          snap={snap}
+          viewportWidth={viewportSize.width}
+          viewportHeight={viewportSize.height}
+          cursorDocPt={rulerCursorPt}
+          onStartGuideDrag={startRulerGuideDrag}
+        />
+
+        {/* Inline Multiline Canvas Text Editor (Double-Click any Text Layer) */}
+        {inlineEditLayer && inlineEditLayer.text && inlineEditScreenPos && (
+          <div
+            data-inline-text-editor
+            style={{
+              left: Math.max(12, Math.min(viewportSize.width - 230, inlineEditScreenPos.x - 110)),
+              top: Math.max(28, Math.min(viewportSize.height - 110, inlineEditScreenPos.y - 42)),
+            }}
+            className="pointer-events-auto absolute z-20 flex w-56 flex-col gap-1 rounded-2xl border-2 border-[#3B1F16] bg-white/95 p-2 shadow-[4px_4px_0_#3B1F16]"
+          >
+            <textarea
+              autoFocus
+              rows={2}
+              value={inlineEditLayer.text.text}
+              onChange={(e) =>
+                engine.updateLayer(
+                  inlineEditLayer.id,
+                  { text: { ...inlineEditLayer.text!, text: e.target.value } },
+                  false
+                )
+              }
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  engine.stopInlineTextEdit();
+                } else if (e.key === 'Escape') {
+                  engine.stopInlineTextEdit();
+                }
+              }}
+              className="comic-input w-full py-1 text-xs font-bold"
+            />
+            <div className="flex items-center justify-between gap-1 text-[10px]">
+              <span className="font-bold text-[#5C3629]">⌘+Enter or Done</span>
+              <button
+                type="button"
+                onClick={() => engine.stopInlineTextEdit()}
+                className="rounded-lg border border-[#3B1F16] bg-[#57CC99] px-2 py-0.5 font-extrabold text-[#3B1F16]"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Subtle Bottom-Left Zoom & Engine HUD */}
         <div className="pointer-events-auto absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-1 rounded-xl border-2 border-[#3B1F16] bg-white/95 px-2 py-1 text-[10px] font-extrabold text-[#3B1F16] shadow-[2px_2px_0_#3B1F16]">

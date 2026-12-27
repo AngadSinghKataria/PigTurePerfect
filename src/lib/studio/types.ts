@@ -103,12 +103,14 @@ export interface VectorPathAnchor {
   inY?: number;
   outX?: number;
   outY?: number;
+  handleMode?: 'corner' | 'smooth' | 'broken';
 }
 
 export interface VectorPathData {
   closed: boolean;
   anchors: VectorPathAnchor[];
   svgPath?: string;
+  subPaths?: VectorPathData[];
 }
 
 export type VectorMaskPreset = 'none' | 'circle' | 'rounded' | 'star' | 'pig';
@@ -218,23 +220,79 @@ export type AdjustmentConfig =
       params: Record<string, number | string | boolean | number[] | GradientStop[]>;
     };
 
+export type VectorFillType = 'solid' | 'linear-gradient' | 'radial-gradient' | 'none';
+export type VectorStrokeDashStyle = 'solid' | 'dashed' | 'dotted' | 'custom';
+export type VectorStrokeAlign = 'center' | 'inside' | 'outside';
+export type VectorStrokeCap = 'butt' | 'round' | 'square';
+export type VectorStrokeJoin = 'miter' | 'round' | 'bevel';
+export type PigStickerStyle = 'snout' | 'face' | 'crown' | 'ears';
+
+export interface VectorGradientConfig {
+  stops: GradientStop[];
+  angle: number; // degrees for linear gradient
+}
+
 export interface VectorShapePayload {
-  shapeType: 'rect' | 'circle' | 'star' | 'speech' | 'pig' | 'polygon' | 'line' | 'arrow' | 'path';
+  shapeType:
+    | 'rect'
+    | 'circle'
+    | 'star'
+    | 'speech'
+    | 'pig'
+    | 'polygon'
+    | 'line'
+    | 'arrow'
+    | 'heart'
+    | 'path';
   width: number;
   height: number;
   fillColor: string;
+  fillType?: VectorFillType;
+  fillGradient?: VectorGradientConfig;
   strokeColor: string;
   strokeWidth: number;
+  strokeDashStyle?: VectorStrokeDashStyle;
+  strokeAlign?: VectorStrokeAlign;
+  strokeCap?: VectorStrokeCap;
+  strokeJoin?: VectorStrokeJoin;
   cornerRadius?: number;
+  cornerRadii?: [number, number, number, number]; // TL, TR, BR, BL
   sides?: number;
+  innerRatio?: number; // star inner radius ratio 0.15..0.9
+  arrowHeadRatio?: number; // 0.2..0.7
+  arrowShaftRatio?: number; // 0.15..0.75
+  tailX?: number; // speech bubble tail tip normalized X (-0.5..0.5)
+  tailY?: number; // speech bubble tail tip normalized Y (0.25..0.85)
+  tailWidth?: number; // speech bubble tail base width ratio (0.1..0.45)
+  pigStyle?: PigStickerStyle;
   dashArray?: number[];
   path?: VectorPathData;
+}
+
+export type TextWarpStyle =
+  | 'none'
+  | 'arc'
+  | 'arc-lower'
+  | 'arc-upper'
+  | 'wave'
+  | 'bulge'
+  | 'flag'
+  | 'rise'
+  | 'squeeze';
+
+export interface TextDropShadowConfig {
+  enabled: boolean;
+  color: string;
+  offsetX: number;
+  offsetY: number;
+  blur: number;
 }
 
 export interface TextLayerPayload {
   text: string;
   fontSize: number;
   fontFamily: string;
+  customFontName?: string;
   fontWeight?: number;
   fontStyle?: 'normal' | 'italic';
   align?: 'left' | 'center' | 'right';
@@ -243,8 +301,15 @@ export interface TextLayerPayload {
   fillColor: string;
   strokeColor: string;
   strokeWidth: number;
-  warpStyle?: 'none' | 'arc' | 'flag' | 'bulge' | 'wave';
-  warpBend?: number;
+  shadow?: TextDropShadowConfig;
+  warpStyle?: TextWarpStyle;
+  warpBend?: number;       // -100..100
+  warpHorizontal?: number; // -50..50
+  warpVertical?: number;   // -50..50
+  pathLayerId?: string;    // attach text along another vector layer's path
+  onPath?: VectorPathData; // inline Bezier path for text-on-path
+  pathOffset?: number;     // 0..100% along path
+  pathFlip?: boolean;      // flip text upside-down on path
 }
 
 export interface FillLayerPayload {
@@ -319,6 +384,21 @@ export interface StudioSnapshotSlot {
   createdAt: number;
 }
 
+export type RulerUnit = 'px' | '%' | 'in' | 'cm';
+
+export interface StudioGridConfig {
+  spacing: number;      // document px between major grid lines (10..400)
+  subdivisions: number; // 1..8
+  color: string;        // hex color
+  opacity: number;      // 0.05..0.9
+}
+
+export interface StudioGuide {
+  id: string;
+  axis: 'h' | 'v';
+  position: number;
+}
+
 export interface StudioDocument {
   id: string;
   schemaVersion: 2;
@@ -331,7 +411,10 @@ export interface StudioDocument {
   rootOrder: string[];
   layersById: Record<string, StudioLayerNode>;
   childOrderByGroup: Record<string, string[]>;
-  guides: Array<{ id: string; axis: 'h' | 'v'; position: number }>;
+  guides: StudioGuide[];
+  gridConfig?: StudioGridConfig;
+  rulerUnit?: RulerUnit;
+  guidesLocked?: boolean;
   seamlessWrap: { enabled: boolean; previewMode: 'grid' | 'half-drop' | 'half-brick' };
   colorProofing: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
   safeZoneOverlay: 'none' | 'reels-9x16' | 'ig-4x5' | 'ig-1x1' | 'yt-16x9' | 'print-bleed';
@@ -342,6 +425,10 @@ export type WorkspaceMode = 'simple' | 'pro';
 
 export type BuiltinToolId =
   | 'move'
+  | 'direct-select'
+  | 'vec-pen'
+  | 'vec-shape'
+  | 'type'
   | 'crop'
   | 'perspective'
   | 'mask-paint'
