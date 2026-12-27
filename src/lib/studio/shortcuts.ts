@@ -16,6 +16,8 @@ export interface ShortcutHandlers {
   deselect: () => void;
   adjustBrushSize: (delta: number) => void;
   setSpacePanning: (active: boolean) => void;
+  undoSelectionAnchor?: () => void;
+  confirmSelectionPath?: () => void;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -33,6 +35,8 @@ const TOOL_KEY_MAP: Record<string, ToolId> = {
   m: 'sel-rect',
   e: 'sel-ellipse',
   l: 'sel-lasso',
+  s: 'sel-magnetic',
+  q: 'sel-quick',
   p: 'sel-pen',
   w: 'sel-wand',
   h: 'hand',
@@ -139,6 +143,17 @@ export function attachStudioShortcuts(handlers: ShortcutHandlers): () => void {
 
     if (e.key === ']') {
       handlers.adjustBrushSize(6);
+      return;
+    }
+
+    if (e.key === 'Backspace' && handlers.undoSelectionAnchor) {
+      e.preventDefault();
+      handlers.undoSelectionAnchor();
+      return;
+    }
+
+    if (e.key === 'Enter' && handlers.confirmSelectionPath) {
+      handlers.confirmSelectionPath();
       return;
     }
 

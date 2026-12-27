@@ -322,10 +322,30 @@ export type BuiltinToolId =
   | 'sel-ellipse'
   | 'sel-lasso'
   | 'sel-poly'
+  | 'sel-magnetic'
+  | 'sel-quick'
   | 'sel-pen'
   | 'sel-wand'
   | 'hand'
   | 'zoom';
+
+export interface SavedSelectionChannel {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  data: Uint8Array;
+  createdAt: number;
+}
+
+export interface SelectionTransformDraft {
+  active: boolean;
+  offsetX: number;
+  offsetY: number;
+  scaleX: number;
+  scaleY: number;
+  rotationDeg: number;
+}
 
 export type ToolId = BuiltinToolId | (string & {});
 
