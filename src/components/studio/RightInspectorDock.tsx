@@ -9,8 +9,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
+import { registerPhase3Adjustments } from '@/lib/studio/compositor/adjustmentShaders';
+import { registerPhase3Filters } from '@/lib/studio/compositor/filterShaders';
 import { panelRegistry } from '@/lib/studio/registries';
+import { AdjustmentInspector } from './adjustments/AdjustmentInspector';
+import { SmartFilterGallery } from './adjustments/SmartFilterGallery';
 import { LayerStackPanel } from './layers/LayerStackPanel';
+
+registerPhase3Adjustments();
+registerPhase3Filters();
 
 interface RightInspectorDockProps {
   engine: StudioEngine;
@@ -51,6 +58,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB 1: FULL LAYER STACK, GROUPS, 27 BLEND MODES, MASKS & LIVE FX */}
       {activeTab === 'layers' && <LayerStackPanel engine={engine} snap={snap} />}
+
+      {/* TAB 1b: PHASE 3 — 15 GPU ADJUSTMENT LAYERS & SMART FILTER GALLERY */}
+      {activeTab === 'adjust' && (
+        <div data-adjust-scroll-pane className="max-h-[735px] space-y-2 overflow-y-auto pr-0.5">
+          <AdjustmentInspector engine={engine} snap={snap} />
+          <SmartFilterGallery engine={engine} snap={snap} />
+        </div>
+      )}
 
       {/* TAB 2: CUTOUT & CANVAS */}
       {activeTab === 'cutout' && (
