@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -11,7 +11,9 @@ import {
   FlipVertical,
   Layers,
   Lock,
+  Pipette,
   Scissors,
+  Sparkles,
   SplitSquareHorizontal,
   Trash2,
   Unlock,
@@ -31,6 +33,8 @@ interface RightInspectorDockProps {
 }
 
 export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, snap }) => {
+  const [modifyRadius, setModifyRadius] = useState(6);
+  const [channelName, setChannelName] = useState('');
   const panels = panelRegistry.list(snap.workspaceMode);
   const activeTab = panels.some((p) => p.id === snap.activeInspectorTab)
     ? snap.activeInspectorTab
@@ -675,24 +679,26 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB 2: CUTOUT & CANVAS */}
       {activeTab === 'cutout' && (
-        <div className="space-y-3 text-xs">
+        <div className="max-h-[560px] space-y-3 overflow-y-auto pr-0.5 text-xs">
+          {/* Cutout Settings & Combine Modes */}
           <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF0F6] p-3">
             <p className="flex items-center gap-1.5 font-display text-sm font-extrabold">
               <Scissors className="h-4 w-4 text-[#FF5470]" /> Cutout Settings
             </p>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-4 gap-1">
               {(
                 [
                   ['replace', 'New'],
                   ['add', '+ Add'],
                   ['subtract', '- Cut'],
+                  ['intersect', '∩ Overlap'],
                 ] as const
               ).map(([m, lbl]) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => engine.setSelCombine(m)}
-                  className={`rounded-lg border border-[#3B1F16] py-1 text-[11px] font-extrabold ${
+                  className={`rounded-lg border border-[#3B1F16] py-1 text-[10px] font-extrabold ${
                     snap.selCombine === m ? 'bg-[#FF85B3]' : 'bg-white'
                   }`}
                 >
@@ -706,7 +712,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
               <input
                 type="range"
                 min={0}
-                max={24}
+                max={32}
                 value={snap.selFeather}
                 onChange={(e) => engine.setSelFeather(Number(e.target.value))}
                 className="pig-slider"
@@ -717,25 +723,60 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
               <label className="font-bold">Magic Wand Color Match: {snap.wandTolerance}%</label>
               <input
                 type="range"
-                min={5}
-                max={80}
+                min={1}
+                max={95}
                 value={snap.wandTolerance}
                 onChange={(e) => engine.setWandTolerance(Number(e.target.value))}
                 className="pig-slider"
               />
             </div>
 
-            <label className="flex items-center gap-1.5 font-bold">
-              <input
-                type="checkbox"
-                checked={snap.wandContiguous}
-                onChange={(e) => engine.setWandContiguous(e.target.checked)}
-                className="accent-[#FF5470]"
-              />
-              Connected Area Only
-            </label>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold">
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={snap.wandContiguous}
+                  onChange={(e) => engine.setWandContiguous(e.target.checked)}
+                  className="accent-[#FF5470]"
+                />
+                Connected Only
+              </label>
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={snap.wandAntiAlias}
+                  onChange={(e) => engine.setWandAntiAlias(e.target.checked)}
+                  className="accent-[#FF5470]"
+                />
+                Smooth AA
+              </label>
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={snap.wandSampleAllLayers}
+                  onChange={(e) => engine.setWandSampleAllLayers(e.target.checked)}
+                  className="accent-[#FF5470]"
+                />
+                All Layers
+              </label>
+            </div>
 
             <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => engine.setColorRangeModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border-2 border-[#3B1F16] bg-white py-1 text-[11px] font-extrabold hover:bg-[#FFD23F]"
+              >
+                <Pipette className="h-3.5 w-3.5 text-[#FF5470]" /> Color Range...
+              </button>
+              <button
+                type="button"
+                onClick={() => engine.setRefineEdgeModalOpen(true)}
+                disabled={!snap.hasSelection}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border-2 border-[#3B1F16] bg-[#FFD23F] py-1 text-[11px] font-extrabold disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Refine Edges...
+              </button>
               <button
                 type="button"
                 onClick={() => engine.selectAll()}
@@ -748,7 +789,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
                 onClick={() => engine.clearSelection()}
                 className="rounded-lg border-2 border-[#3B1F16] bg-white py-1 text-[11px] font-extrabold hover:bg-[#FFD23F]"
               >
-                Clear
+                Deselect
               </button>
               <button
                 type="button"
@@ -756,7 +797,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
                 disabled={!snap.hasSelection}
                 className="rounded-lg border-2 border-[#3B1F16] bg-white py-1 text-[11px] font-extrabold disabled:opacity-50"
               >
-                Flip Cutout
+                Invert Cutout
               </button>
               <button
                 type="button"
@@ -767,6 +808,137 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
                 Cutout → Mask
               </button>
             </div>
+          </div>
+
+          {/* Modify Selection (Expand / Contract / Border / Smooth / Feather / Grow / Similar / Transform) */}
+          <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF9F2] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-display text-xs font-extrabold text-[#3B1F16]">
+                Modify Cutout Edge
+              </p>
+              <span className="text-[10px] font-extrabold text-[#FF5470]">{modifyRadius}px</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={40}
+              value={modifyRadius}
+              onChange={(e) => setModifyRadius(Number(e.target.value))}
+              className="pig-slider"
+            />
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ['expand', 'Expand +'],
+                  ['contract', 'Shrink -'],
+                  ['border', 'Border'],
+                  ['smooth', 'Smooth'],
+                  ['feather', 'Feather'],
+                ] as const
+              ).map(([op, lbl]) => (
+                <button
+                  key={op}
+                  type="button"
+                  disabled={!snap.hasSelection || snap.selectionBusy}
+                  data-modify-sel={op}
+                  onClick={() => void engine.modifySelection(op, { radius: modifyRadius })}
+                  className="rounded-lg border border-[#3B1F16] bg-white py-1 text-[10px] font-extrabold hover:bg-[#FFD23F] disabled:opacity-45"
+                >
+                  {lbl}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={!snap.hasSelection}
+                onClick={() => engine.startSelectionTransform()}
+                className="rounded-lg border border-[#3B1F16] bg-[#E0F2FE] py-1 text-[10px] font-extrabold hover:bg-[#7DD3FC] disabled:opacity-45"
+              >
+                Transform
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                disabled={!snap.hasSelection || snap.selectionBusy}
+                onClick={() => void engine.modifySelection('grow', { tolerance: snap.wandTolerance })}
+                className="rounded-lg border border-[#3B1F16] bg-white py-1 text-[10px] font-extrabold hover:bg-[#FFF0F6] disabled:opacity-45"
+              >
+                Grow Nearby Colors
+              </button>
+              <button
+                type="button"
+                disabled={!snap.hasSelection || snap.selectionBusy}
+                onClick={() => void engine.modifySelection('similar', { tolerance: snap.wandTolerance })}
+                className="rounded-lg border border-[#3B1F16] bg-white py-1 text-[10px] font-extrabold hover:bg-[#FFF0F6] disabled:opacity-45"
+              >
+                Select Similar Colors
+              </button>
+            </div>
+          </div>
+
+          {/* Saved Cutout Channels */}
+          <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#F3E8FF] p-3">
+            <p className="font-display text-xs font-extrabold text-[#3B1F16]">
+              Saved Cutout Channels ({snap.savedChannels.length})
+            </p>
+            <div className="flex min-w-0 gap-1">
+              <input
+                type="text"
+                value={channelName}
+                onChange={(e) => setChannelName(e.target.value)}
+                placeholder="Name (e.g. Sky, Piggy)..."
+                className="comic-input min-w-0 flex-1 py-1 text-[11px]"
+              />
+              <button
+                type="button"
+                disabled={!snap.hasSelection}
+                data-save-selection-channel
+                onClick={() => {
+                  engine.saveSelectionChannel(channelName);
+                  setChannelName('');
+                }}
+                className="shrink-0 rounded-xl border-2 border-[#3B1F16] bg-[#FFD23F] px-2.5 py-1 text-[10px] font-extrabold disabled:opacity-45"
+              >
+                Save
+              </button>
+            </div>
+            {snap.savedChannels.length > 0 && (
+              <div className="space-y-1">
+                {snap.savedChannels.map((ch) => (
+                  <div
+                    key={ch.id}
+                    data-saved-channel-id={ch.id}
+                    className="flex items-center justify-between gap-1 rounded-xl border border-[#3B1F16] bg-white px-2 py-1 text-[10px]"
+                  >
+                    <span className="min-w-0 truncate font-extrabold">{ch.name}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => engine.loadSelectionChannel(ch.id)}
+                        className="rounded border border-[#3B1F16] bg-[#E0F2FE] px-1.5 py-0.5 font-extrabold hover:bg-[#7DD3FC]"
+                      >
+                        Load
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => engine.applyChannelToLayerMask(ch.id)}
+                        className="rounded border border-[#3B1F16] bg-[#DCFCE7] px-1.5 py-0.5 font-extrabold hover:bg-[#57CC99]"
+                      >
+                        Mask
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => engine.deleteSelectionChannel(ch.id)}
+                        aria-label={`Delete ${ch.name}`}
+                        className="rounded p-0.5 text-[#FF5470] hover:bg-[#FFF0F6]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 rounded-2xl border-2 border-[#3B1F16] bg-[#FFF8D6] p-3">

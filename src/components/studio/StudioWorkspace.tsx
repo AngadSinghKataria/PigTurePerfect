@@ -9,6 +9,9 @@ import { HistoryScrubberBar } from './HistoryScrubberBar';
 import { NewDocumentModal, ResizeCanvasModal } from './io/NewDocumentModal';
 import { LeftToolDock } from './LeftToolDock';
 import { RightInspectorDock } from './RightInspectorDock';
+import { ColorRangeModal } from './selection/ColorRangeModal';
+import { RefineEdgeModal } from './selection/RefineEdgeModal';
+import { SelectionOptionsBar } from './selection/SelectionOptionsBar';
 import { TopMenuBar } from './TopMenuBar';
 
 export const StudioWorkspace: React.FC = () => {
@@ -40,10 +43,18 @@ export const StudioWorkspace: React.FC = () => {
         const s = engine.getSnapshot();
         if (s.commandPaletteOpen) {
           engine.setCommandPaletteOpen(false);
+        } else if (s.refineEdgeModalOpen) {
+          engine.setRefineEdgeModalOpen(false);
+        } else if (s.colorRangeModalOpen) {
+          engine.setColorRangeModalOpen(false);
         } else if (s.newDocModalOpen) {
           engine.setNewDocModalOpen(false);
         } else if (s.resizeCanvasModalOpen) {
           engine.setResizeCanvasModalOpen(false);
+        } else if (s.selectionTransform?.active) {
+          engine.cancelSelectionTransform();
+        } else if (s.magneticAnchors.length > 0) {
+          engine.cancelMagneticLasso();
         } else if (s.cropDraft) {
           engine.cancelCrop();
         } else if (s.fullscreenFocus) {
@@ -61,8 +72,17 @@ export const StudioWorkspace: React.FC = () => {
       toggleFullscreenFocus: () => engine.setFullscreenFocus(!engine.getSnapshot().fullscreenFocus),
       selectAll: () => engine.selectAll(),
       deselect: () => engine.clearSelection(),
-      adjustBrushSize: (delta) => engine.setMaskBrushSize(engine.getSnapshot().maskBrushSize + delta),
+      adjustBrushSize: (delta) => {
+        const s = engine.getSnapshot();
+        if (s.activeTool === 'sel-quick') {
+          engine.setQuickBrushSize(s.quickBrushSize + delta);
+        } else {
+          engine.setMaskBrushSize(s.maskBrushSize + delta);
+        }
+      },
       setSpacePanning: (active) => engine.setSpacePanning(active),
+      undoSelectionAnchor: () => engine.undoLastSelectionAnchor(),
+      confirmSelectionPath: () => engine.confirmActiveSelectionPath(),
     });
   }, [engine]);
 
@@ -85,8 +105,9 @@ export const StudioWorkspace: React.FC = () => {
         {/* Left Tool Dock */}
         <LeftToolDock engine={engine} snap={snap} />
 
-        {/* Center Stage: Canvas Viewport + Floating Contextual Bar + History Scrubber */}
+        {/* Center Stage: Selection Options Bar + Canvas Viewport + Floating Contextual Bar + History Scrubber */}
         <div className="comic-card order-1 flex min-w-0 max-w-full flex-col gap-2.5 bg-white p-2.5 sm:p-3 lg:order-2 lg:col-span-6">
+          <SelectionOptionsBar engine={engine} snap={snap} />
           <CanvasViewport engine={engine} snap={snap} />
           <ContextualActionBar engine={engine} snap={snap} />
           <HistoryScrubberBar engine={engine} snap={snap} />
@@ -100,6 +121,8 @@ export const StudioWorkspace: React.FC = () => {
       <CommandPaletteModal engine={engine} snap={snap} />
       <NewDocumentModal engine={engine} snap={snap} />
       <ResizeCanvasModal engine={engine} snap={snap} />
+      <ColorRangeModal engine={engine} snap={snap} />
+      <RefineEdgeModal engine={engine} snap={snap} />
     </div>
   );
 };

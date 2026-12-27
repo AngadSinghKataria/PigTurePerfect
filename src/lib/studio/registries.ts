@@ -18,6 +18,8 @@ export interface ToolDefinition {
     | 'sel-ellipse'
     | 'sel-lasso'
     | 'sel-poly'
+    | 'sel-magnetic'
+    | 'sel-quick'
     | 'sel-pen'
     | 'sel-wand'
     | 'hand'
@@ -340,6 +342,29 @@ export function registerPhase1Defaults(): void {
       order: 80,
     },
     {
+      id: 'sel-magnetic',
+      label: 'Magnet Lasso',
+      proLabel: 'Magnetic Lasso',
+      tooltip: 'Snaps along crisp edges as you trace — click to drop pins, Backspace to undo (S)',
+      shortcut: 'S',
+      group: 'select',
+      icon: 'sel-magnetic',
+      cursor: 'crosshair',
+      proOnly: true,
+      order: 84,
+    },
+    {
+      id: 'sel-quick',
+      label: 'Quick Brush',
+      proLabel: 'Quick Select Brush',
+      tooltip: 'Paint right over an object to auto-grow a neat cutout (Q)',
+      shortcut: 'Q',
+      group: 'select',
+      icon: 'sel-quick',
+      cursor: 'crosshair',
+      order: 88,
+    },
+    {
       id: 'sel-pen',
       label: 'Curve Pen',
       proLabel: 'Bezier Path Cutout',
@@ -532,6 +557,99 @@ export function registerPhase1Defaults(): void {
       subtitle: 'Swap what is selected vs unselected',
       category: 'Cutout & Mask',
       keywords: ['invert', 'flip', 'reverse', 'selection'],
+    },
+    {
+      id: 'tool.sel-magnetic',
+      label: 'Magnet Lasso (Snap-to-Edge Cutout)',
+      subtitle: 'Auto-snaps to crisp object edges as you trace',
+      category: 'Cutout & Mask',
+      shortcut: 'S',
+      keywords: ['magnetic', 'lasso', 'snap', 'edge', 'trace', 'cutout', 'selection'],
+    },
+    {
+      id: 'tool.sel-quick',
+      label: 'Quick Select Brush (Paint-to-Select)',
+      subtitle: 'Brush over any object to grow a matching cutout',
+      category: 'Cutout & Mask',
+      shortcut: 'Q',
+      keywords: ['quick', 'select', 'brush', 'paint', 'grow', 'cutout', 'selection'],
+    },
+    {
+      id: 'selection.color-range',
+      label: 'Pick Matching Colors (Color Range)',
+      subtitle: 'Click canvas colors + Fuzziness slider for smooth color cutouts',
+      category: 'Cutout & Mask',
+      keywords: ['color range', 'eyedropper', 'fuzziness', 'pick color', 'chroma', 'cutout', 'selection'],
+    },
+    {
+      id: 'selection.refine-edge',
+      label: 'Refine Hair & Edges (Select & Mask)',
+      subtitle: 'Smart guided-filter edge lock, feather, contrast & halo cleanup',
+      category: 'Cutout & Mask',
+      keywords: ['refine', 'edge', 'hair', 'select and mask', 'matting', 'decontaminate', 'halo', 'defringe', 'feather'],
+    },
+    {
+      id: 'selection.modify.expand',
+      label: 'Expand Cutout (+6px)',
+      subtitle: 'Grow your selection outward evenly',
+      category: 'Cutout & Mask',
+      keywords: ['expand', 'dilate', 'bigger', 'modify', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.modify.contract',
+      label: 'Shrink / Contract Cutout (-6px)',
+      subtitle: 'Pull your selection edge inward cleanly',
+      category: 'Cutout & Mask',
+      keywords: ['contract', 'shrink', 'erode', 'smaller', 'modify', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.modify.border',
+      label: 'Cutout Border Ring (8px)',
+      subtitle: 'Turn the selection outline into a crisp band',
+      category: 'Cutout & Mask',
+      keywords: ['border', 'outline', 'ring', 'modify', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.modify.smooth',
+      label: 'Smooth Cutout Corners',
+      subtitle: 'Round jagged selection edges gently',
+      category: 'Cutout & Mask',
+      keywords: ['smooth', 'round', 'corners', 'modify', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.modify.feather',
+      label: 'Soften / Feather Cutout (8px)',
+      subtitle: 'Fade selection edges smoothly for natural blending',
+      category: 'Cutout & Mask',
+      keywords: ['feather', 'soften', 'blur', 'fade', 'modify', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.grow',
+      label: 'Grow Cutout to Nearby Colors',
+      subtitle: 'Expand selection to touching areas of similar color',
+      category: 'Cutout & Mask',
+      keywords: ['grow', 'adjacent', 'similar', 'wand', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.similar',
+      label: 'Select All Similar Colors',
+      subtitle: 'Find matching colors anywhere on the canvas',
+      category: 'Cutout & Mask',
+      keywords: ['similar', 'color', 'everywhere', 'selection', 'cutout'],
+    },
+    {
+      id: 'selection.transform',
+      label: 'Transform Cutout (Move / Scale / Rotate)',
+      subtitle: 'Nudge, resize, or spin just the selection outline',
+      category: 'Cutout & Mask',
+      keywords: ['transform selection', 'move selection', 'scale selection', 'rotate cutout'],
+    },
+    {
+      id: 'selection.save-channel',
+      label: 'Save Cutout as Named Channel',
+      subtitle: 'Bookmark your current selection to reload anytime',
+      category: 'Cutout & Mask',
+      keywords: ['save selection', 'channel', 'alpha', 'bookmark', 'cutout'],
     },
     {
       id: 'mask.from-selection',

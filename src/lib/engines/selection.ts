@@ -7,7 +7,7 @@ import {
   type RunAiOptions,
 } from './backgroundRemoval';
 
-export type SelectionCombineMode = 'replace' | 'add' | 'subtract';
+export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect';
 
 export interface SelectionMask {
   width: number;
@@ -40,6 +40,10 @@ export function combineSelections(
   } else if (mode === 'subtract') {
     for (let i = 0; i < out.length; i++) {
       out[i] = Math.max(0, out[i] - incoming.data[i]);
+    }
+  } else if (mode === 'intersect') {
+    for (let i = 0; i < out.length; i++) {
+      if (incoming.data[i] < out[i]) out[i] = incoming.data[i];
     }
   }
   return { width: incoming.width, height: incoming.height, data: out };
