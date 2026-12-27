@@ -368,7 +368,85 @@ export interface StudioDocument {
   colorProofing: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
   safeZoneOverlay: 'none' | 'reels-9x16' | 'ig-4x5' | 'ig-1x1' | 'yt-16x9' | 'print-bleed';
   snapshots: StudioSnapshotSlot[];
+  customBrushPresets?: SerializedBrushPreset[];
+  colorSwatches?: string[];
 }
+
+export type BrushTipKind =
+  | 'round'
+  | 'soft-airbrush'
+  | 'chalk'
+  | 'watercolor'
+  | 'ink'
+  | 'pixel'
+  | 'splatter'
+  | 'piggy'
+  | 'custom';
+
+export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'quad' | 'radial' | 'mandala';
+
+export interface SymmetryConfig {
+  mode: SymmetryMode;
+  spokes: number; // 3..16 for radial & mandala
+  centerX: number; // 0..1 normalized document coordinate
+  centerY: number; // 0..1 normalized document coordinate
+  showGuides: boolean;
+}
+
+export interface SerializedCustomBrushTip {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  alphaBase64: string;
+}
+
+export interface BrushSettings {
+  presetId: string;
+  color: string;
+  secondaryColor: string;
+  size: number; // 1..300 px
+  hardness: number; // 0..1
+  opacity: number; // 0.01..1
+  flow: number; // 0.02..1
+  buildup: boolean;
+  spacing: number; // 0.05..2.0
+  smoothing: number; // 0..1 (Lazy Nezumi pull-string stabilizer)
+  scatter: number; // 0..2.0
+  scatterCount: number; // 1..6
+  sizeJitter: number; // 0..1
+  angleJitter: number; // 0..1
+  hueJitter: number; // 0..1
+  pressureSize: boolean;
+  pressureOpacity: boolean;
+  tiltShading: boolean;
+  tipKind: BrushTipKind;
+  customTipId?: string;
+}
+
+export interface SerializedBrushPreset {
+  id: string;
+  name: string;
+  plainHint: string;
+  badge?: string;
+  isCustom?: boolean;
+  settings: Partial<BrushSettings>;
+  customTip?: SerializedCustomBrushTip;
+}
+
+export type GradientToolType = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond';
+
+export interface GradientToolConfig {
+  type: GradientToolType;
+  stops: GradientStop[];
+  reverse: boolean;
+  opacity: number; // 0..100
+}
+
+export type DodgeBurnMode = 'dodge' | 'burn' | 'sponge-sat' | 'sponge-desat';
+export type TonalRange = 'shadows' | 'midtones' | 'highlights';
+export type SmudgeBlurMode = 'smudge' | 'blur' | 'sharpen';
+export type HealMode = 'spot' | 'manual';
 
 export type WorkspaceMode = 'simple' | 'pro';
 
@@ -376,6 +454,15 @@ export type BuiltinToolId =
   | 'move'
   | 'crop'
   | 'perspective'
+  | 'brush'
+  | 'eraser'
+  | 'clone-stamp'
+  | 'spot-heal'
+  | 'dodge-burn'
+  | 'smudge-blur'
+  | 'paint-bucket'
+  | 'gradient'
+  | 'eyedropper'
   | 'mask-paint'
   | 'sel-rect'
   | 'sel-ellipse'
@@ -408,7 +495,7 @@ export interface SelectionTransformDraft {
 
 export type ToolId = BuiltinToolId | (string & {});
 
-export type InspectorTabId = 'layers' | 'cutout' | 'looks' | (string & {});
+export type InspectorTabId = 'layers' | 'brush' | 'wrap' | 'cutout' | 'looks' | (string & {});
 
 export interface Rect {
   x: number;

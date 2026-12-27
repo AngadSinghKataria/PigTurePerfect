@@ -33,7 +33,6 @@ import {
   createDefaultAdjustmentConfig,
   registerPhase3Adjustments,
 } from './compositor/adjustmentShaders';
-import { compositeDocumentToBitmap } from './compositor/canvas2dCompositor';
 import {
   createDefaultSmartFilterNode,
   getSmartFilterMeta,
@@ -67,12 +66,17 @@ import {
   isLayerLocked,
   isPixelsLocked,
   isPositionLocked,
+  isTransparentLocked,
   makeStudioId,
   type AdjustmentConfig,
   type BlendIfConfig,
   type BlendMode27,
+  type BrushSettings,
   type CanvasAnchor,
   type CropStraightenDraft,
+  type DodgeBurnMode,
+  type GradientToolConfig,
+  type HealMode,
   type InspectorTabId,
   type LayerColorTag,
   type LayerKind,
@@ -80,16 +84,49 @@ import {
   type LayerStylesConfig,
   type SavedSelectionChannel,
   type SelectionTransformDraft,
+  type SerializedBrushPreset,
   type SmartFilterKind,
   type SmartFilterNode,
+  type SmudgeBlurMode,
   type StudioDocument,
   type StudioLayerNode,
+  type SymmetryConfig,
+  type TonalRange,
   type ToolId,
   type WorkspaceMode,
 } from './types';
 import { LAYER_STYLE_PRESETS } from './compositor/layerStyleShaders';
 import type { ModifySelectionOp } from './worker/protocol';
 import { StudioWorkerClient, WorkerCancelledError } from './worker/workerClient';
+import {
+  BUILTIN_BRUSH_PRESETS,
+  createCustomBrushTipFromSelection,
+  DEFAULT_BRUSH_SETTINGS,
+  DEFAULT_COLOR_SWATCHES,
+  DEFAULT_GRADIENT_CONFIG,
+  DEFAULT_SYMMETRY_CONFIG,
+  deserializeCustomBrushTip,
+  type CustomBrushTipData,
+} from './brush/brushPresets';
+import { BrushStrokeSession, type StrokeSample } from './brush/brushEngine';
+import {
+  applyCloneStampDab,
+  applyDodgeBurnSpongeDab,
+  applyGradientFill,
+  applyHealDab,
+  applyPaintBucketFill,
+  applySmudgeBlurSharpenDab,
+  sampleColorAt,
+  type SampledColor,
+  type SmudgeState,
+} from './brush/retouchTools';
+import {
+  restoreSparseTiles,
+  serializeReferencedSparseTiles,
+  type SerializedPhase5Project,
+} from './brush/projectPersistence';
+import { toroidalOffset } from '@/lib/engines/seamlessTile';
+import { compositeDocumentToBitmap } from './compositor/canvas2dCompositor';
 
 export interface SplitViewState {
   enabled: boolean;
@@ -154,6 +191,32 @@ export interface StudioUISnapshot {
   backend: 'webgl2' | 'canvas2d';
   lastFrameMs: number;
   recoveryMeta: RecoveryMeta | null;
+  // Phase 5: Pro Brush, Retouch & Seamless Wrap state
+  brush: BrushSettings;
+  symmetry: SymmetryConfig;
+  customBrushPresets: ReadonlyArray<SerializedBrushPreset>;
+  colorSwatches: ReadonlyArray<string>;
+  cloneSource: { x: number; y: number } | null;
+  cloneAligned: boolean;
+  cloneSampleAllLayers: boolean;
+  healMode: HealMode;
+  dodgeBurnMode: DodgeBurnMode;
+  dodgeBurnRange: TonalRange;
+  dodgeBurnStrength: number;
+  smudgeBlurMode: SmudgeBlurMode;
+  smudgeBlurStrength: number;
+  bucketTolerance: number;
+  bucketContiguous: boolean;
+  bucketSampleAllLayers: boolean;
+  gradientConfig: GradientToolConfig;
+  gradientModalOpen: boolean;
+  contentAwareMethod: 'telea' | 'patch';
+  retouchBusy: boolean;
+  seamScore: { score: number; horizontalScore: number; verticalScore: number } | null;
+  seamBusy: boolean;
+  showSeamHeatmap: boolean;
+  seamOverlapPercent: number;
+  seamLightingStrength: number;
 }
 
 function deepCloneDoc(doc: StudioDocument): StudioDocument {
@@ -282,6 +345,58 @@ export class StudioEngine {
 
   private preferWebGL2: boolean;
   private mountedClient = false;
+
+  // --- Phase 5: Pro Brush, Retouch & Seamless Wrap State ---
+  private brush: BrushSettings = { ...DEFAULT_BRUSH_SETTINGS };
+  private symmetry: SymmetryConfig = { ...DEFAULT_SYMMETRY_CONFIG };
+  private customBrushPresets: SerializedBrushPreset[] = [];
+  private customTipsById = new Map<string, CustomBrushTipData>();
+  private colorSwatches: string[] = [...DEFAULT_COLOR_SWATCHES];
+  private cloneSource: { x: number; y: number } | null = null;
+  private cloneAligned = true;
+  private cloneSampleAllLayers = true;
+  private cloneStrokeOffset: { dx: number; dy: number } | null = null;
+  private healMode: HealMode = 'spot';
+  private dodgeBurnMode: DodgeBurnMode = 'dodge';
+  private dodgeBurnRange: TonalRange = 'midtones';
+  private dodgeBurnStrength = 0.45;
+  private smudgeBlurMode: SmudgeBlurMode = 'smudge';
+  private smudgeBlurStrength = 0.55;
+  private bucketTolerance = 28;
+  private bucketContiguous = true;
+  private bucketSampleAllLayers = true;
+  private gradientConfig: GradientToolConfig = {
+    ...DEFAULT_GRADIENT_CONFIG,
+    stops: DEFAULT_GRADIENT_CONFIG.stops.map((s) => ({ ...s })),
+  };
+  private gradientModalOpen = false;
+  private contentAwareMethod: 'telea' | 'patch' = 'telea';
+  private retouchBusy = false;
+
+  private activeBrushSession: {
+    session: BrushStrokeSession;
+    layerId: string;
+    mode: 'paint' | 'erase';
+  } | null = null;
+  private activeRetouchSession: {
+    tool: 'clone-stamp' | 'spot-heal' | 'dodge-burn' | 'smudge-blur';
+    layerId: string;
+    tileLayerId: string;
+    sourceBitmap?: RawBitmap;
+    offsetX: number;
+    offsetY: number;
+    lastX: number;
+    lastY: number;
+    smudgeState?: SmudgeState;
+  } | null = null;
+  private eyedropperCache: { version: number; bitmap: RawBitmap } | null = null;
+  private seamScore: { score: number; horizontalScore: number; verticalScore: number } | null = null;
+  private seamHeatmapCanvas: HTMLCanvasElement | null = null;
+  private seamBusy = false;
+  private showSeamHeatmap = false;
+  private seamOverlapPercent = 18;
+  private seamLightingStrength = 0.85;
+  private seamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(preferWebGL2 = true) {
     registerPhase1Defaults();
@@ -509,6 +624,34 @@ export class StudioEngine {
       backend: this.compositor.backend,
       lastFrameMs: this.lastFrameMs,
       recoveryMeta: this.recoveryMeta,
+      brush: { ...this.brush },
+      symmetry: { ...this.symmetry },
+      customBrushPresets: this.customBrushPresets,
+      colorSwatches: this.colorSwatches,
+      cloneSource: this.cloneSource ? { ...this.cloneSource } : null,
+      cloneAligned: this.cloneAligned,
+      cloneSampleAllLayers: this.cloneSampleAllLayers,
+      healMode: this.healMode,
+      dodgeBurnMode: this.dodgeBurnMode,
+      dodgeBurnRange: this.dodgeBurnRange,
+      dodgeBurnStrength: this.dodgeBurnStrength,
+      smudgeBlurMode: this.smudgeBlurMode,
+      smudgeBlurStrength: this.smudgeBlurStrength,
+      bucketTolerance: this.bucketTolerance,
+      bucketContiguous: this.bucketContiguous,
+      bucketSampleAllLayers: this.bucketSampleAllLayers,
+      gradientConfig: {
+        ...this.gradientConfig,
+        stops: this.gradientConfig.stops.map((s) => ({ ...s })),
+      },
+      gradientModalOpen: this.gradientModalOpen,
+      contentAwareMethod: this.contentAwareMethod,
+      retouchBusy: this.retouchBusy,
+      seamScore: this.seamScore ? { ...this.seamScore } : null,
+      seamBusy: this.seamBusy,
+      showSeamHeatmap: this.showSeamHeatmap,
+      seamOverlapPercent: this.seamOverlapPercent,
+      seamLightingStrength: this.seamLightingStrength,
     };
     return this.cachedSnapshot;
   };
@@ -1060,6 +1203,20 @@ export class StudioEngine {
     }
     if (tool === 'sel-magnetic') {
       void this.ensureMagneticEdgeMap();
+    }
+    if (
+      (tool === 'brush' ||
+        tool === 'eraser' ||
+        tool === 'clone-stamp' ||
+        tool === 'spot-heal' ||
+        tool === 'dodge-burn' ||
+        tool === 'smudge-blur' ||
+        tool === 'paint-bucket' ||
+        tool === 'gradient' ||
+        tool === 'eyedropper') &&
+      this.activeInspectorTab !== 'wrap'
+    ) {
+      this.activeInspectorTab = 'brush';
     }
     this.emitUiChange();
   }
@@ -2417,6 +2574,1095 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
+  // --- Phase 5: Pro Pressure & Symmetry Brush, Retouch, Fill, Gradient & Live 3×3 Wrap ---
+
+  private syncBrushAssetsOntoDoc(): void {
+    this.doc = {
+      ...this.doc,
+      customBrushPresets: this.customBrushPresets.length > 0 ? [...this.customBrushPresets] : undefined,
+      colorSwatches: [...this.colorSwatches],
+    };
+  }
+
+  private hydrateBrushAssetsFromDoc(): void {
+    this.customTipsById.clear();
+    const savedPresets = Array.isArray(this.doc.customBrushPresets) ? this.doc.customBrushPresets : [];
+    this.customBrushPresets = savedPresets.map((p) => ({
+      ...p,
+      settings: { ...p.settings },
+      customTip: p.customTip ? { ...p.customTip } : undefined,
+    }));
+    for (const p of this.customBrushPresets) {
+      if (p.customTip) {
+        const tip = deserializeCustomBrushTip(p.customTip);
+        this.customTipsById.set(tip.id, tip);
+      }
+    }
+    if (Array.isArray(this.doc.colorSwatches) && this.doc.colorSwatches.length > 0) {
+      this.colorSwatches = [...this.doc.colorSwatches];
+    }
+  }
+
+  private getCompositeBitmapSafe(sampleAllLayers = true): RawBitmap {
+    if (typeof document === 'undefined') {
+      return compositeDocumentToBitmap(this.doc, this.tileStore, this.assetStore);
+    }
+    return this.getSelectionSourceBitmap(sampleAllLayers);
+  }
+
+  public updateBrushSettings(patch: Partial<BrushSettings>): void {
+    this.brush = {
+      ...this.brush,
+      ...patch,
+      size:
+        patch.size !== undefined
+          ? Math.max(1, Math.min(300, Math.round(patch.size)))
+          : this.brush.size,
+      hardness:
+        patch.hardness !== undefined
+          ? Math.max(0, Math.min(1, patch.hardness))
+          : this.brush.hardness,
+      opacity:
+        patch.opacity !== undefined
+          ? Math.max(0.01, Math.min(1, patch.opacity))
+          : this.brush.opacity,
+      flow:
+        patch.flow !== undefined ? Math.max(0.02, Math.min(1, patch.flow)) : this.brush.flow,
+      spacing:
+        patch.spacing !== undefined
+          ? Math.max(0.05, Math.min(2, patch.spacing))
+          : this.brush.spacing,
+      smoothing:
+        patch.smoothing !== undefined
+          ? Math.max(0, Math.min(1, patch.smoothing))
+          : this.brush.smoothing,
+      scatter:
+        patch.scatter !== undefined
+          ? Math.max(0, Math.min(2, patch.scatter))
+          : this.brush.scatter,
+      scatterCount:
+        patch.scatterCount !== undefined
+          ? Math.max(1, Math.min(6, Math.round(patch.scatterCount)))
+          : this.brush.scatterCount,
+      sizeJitter:
+        patch.sizeJitter !== undefined
+          ? Math.max(0, Math.min(1, patch.sizeJitter))
+          : this.brush.sizeJitter,
+      angleJitter:
+        patch.angleJitter !== undefined
+          ? Math.max(0, Math.min(1, patch.angleJitter))
+          : this.brush.angleJitter,
+      hueJitter:
+        patch.hueJitter !== undefined
+          ? Math.max(0, Math.min(1, patch.hueJitter))
+          : this.brush.hueJitter,
+    };
+    if (patch.color) {
+      this.addRecentColorSwatch(patch.color, false);
+    }
+    this.emitUiChange();
+  }
+
+  public applyBrushPreset(presetId: string): void {
+    const preset =
+      BUILTIN_BRUSH_PRESETS.find((p) => p.id === presetId) ??
+      this.customBrushPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+    this.brush = {
+      ...this.brush,
+      ...preset.settings,
+      presetId: preset.id,
+      customTipId: preset.customTip?.id ?? preset.settings.customTipId,
+    };
+    if (preset.customTip && !this.customTipsById.has(preset.customTip.id)) {
+      const tip = deserializeCustomBrushTip(preset.customTip);
+      this.customTipsById.set(tip.id, tip);
+    }
+    this.statusMessage = `Selected "${preset.name}" brush preset!`;
+    this.emitUiChange();
+  }
+
+  public swapBrushColors(): void {
+    this.brush = {
+      ...this.brush,
+      color: this.brush.secondaryColor,
+      secondaryColor: this.brush.color,
+    };
+    this.emitUiChange();
+  }
+
+  public addRecentColorSwatch(hex: string, emit = true): void {
+    const clean = hex.trim().toUpperCase();
+    if (!/^#[0-9A-F]{6}$/.test(clean)) return;
+    const filtered = this.colorSwatches.filter((c) => c.toUpperCase() !== clean);
+    this.colorSwatches = [clean, ...filtered].slice(0, 14);
+    this.syncBrushAssetsOntoDoc();
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    if (emit) this.emitUiChange();
+  }
+
+  public createCustomBrushFromSelection(name?: string): SerializedBrushPreset | null {
+    if (!this.selection) {
+      this.statusMessage = 'Make a cutout selection first to turn it into a Custom Brush Tip!';
+      this.emitUiChange();
+      return null;
+    }
+    const bmp = this.getCompositeBitmapSafe(true);
+    const created = createCustomBrushTipFromSelection(
+      bmp,
+      this.selection,
+      name || `Custom Tip ${this.customBrushPresets.length + 1}`
+    );
+    if (!created) {
+      this.statusMessage = 'Selection was empty — try selecting a shape or detail first!';
+      this.emitUiChange();
+      return null;
+    }
+    this.customTipsById.set(created.tip.id, created.tip);
+    this.customBrushPresets = [...this.customBrushPresets, created.preset];
+    this.syncBrushAssetsOntoDoc();
+    this.applyBrushPreset(created.preset.id);
+    this.activeTool = 'brush';
+    this.activeInspectorTab = 'brush';
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.statusMessage = `Created Custom Brush "${created.preset.name}" from your selection!`;
+    this.emitUiChange();
+    return created.preset;
+  }
+
+  public deleteCustomBrushPreset(presetId: string): void {
+    const target = this.customBrushPresets.find((p) => p.id === presetId);
+    if (!target) return;
+    if (target.customTip) this.customTipsById.delete(target.customTip.id);
+    this.customBrushPresets = this.customBrushPresets.filter((p) => p.id !== presetId);
+    if (this.brush.presetId === presetId) {
+      this.applyBrushPreset('hard-round');
+    }
+    this.syncBrushAssetsOntoDoc();
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.statusMessage = `Removed custom brush "${target.name}".`;
+    this.emitUiChange();
+  }
+
+  public updateSymmetry(patch: Partial<SymmetryConfig>): void {
+    this.symmetry = {
+      ...this.symmetry,
+      ...patch,
+      spokes:
+        patch.spokes !== undefined
+          ? Math.max(3, Math.min(16, Math.round(patch.spokes)))
+          : this.symmetry.spokes,
+      centerX:
+        patch.centerX !== undefined
+          ? Math.max(0.05, Math.min(0.95, patch.centerX))
+          : this.symmetry.centerX,
+      centerY:
+        patch.centerY !== undefined
+          ? Math.max(0.05, Math.min(0.95, patch.centerY))
+          : this.symmetry.centerY,
+    };
+    this.emitUiChange();
+  }
+
+  public getActivePullString(): { ax: number; ay: number; rx: number; ry: number } | null {
+    return this.activeBrushSession?.session.getPullString() ?? null;
+  }
+
+  public setCloneSource(pt: { x: number; y: number } | null): void {
+    this.cloneSource = pt ? { x: Math.round(pt.x), y: Math.round(pt.y) } : null;
+    this.cloneStrokeOffset = null;
+    this.statusMessage = pt
+      ? `Clone Stamp source pinned at (${Math.round(pt.x)}, ${Math.round(pt.y)})! Paint anywhere to clone it.`
+      : 'Cleared Clone Stamp source point.';
+    this.emitUiChange();
+  }
+
+  public setCloneAligned(aligned: boolean): void {
+    this.cloneAligned = aligned;
+    if (!aligned) this.cloneStrokeOffset = null;
+    this.emitUiChange();
+  }
+
+  public setCloneSampleAllLayers(sampleAll: boolean): void {
+    this.cloneSampleAllLayers = sampleAll;
+    this.emitUiChange();
+  }
+
+  public getLiveCloneOffset(): { dx: number; dy: number } | null {
+    if (this.activeRetouchSession && (this.activeRetouchSession.tool === 'clone-stamp' || this.activeRetouchSession.tool === 'spot-heal')) {
+      return {
+        dx: this.activeRetouchSession.offsetX,
+        dy: this.activeRetouchSession.offsetY,
+      };
+    }
+    return this.cloneStrokeOffset;
+  }
+
+  public setHealMode(mode: HealMode): void {
+    this.healMode = mode;
+    this.emitUiChange();
+  }
+
+  public setDodgeBurnConfig(patch: {
+    mode?: DodgeBurnMode;
+    range?: TonalRange;
+    strength?: number;
+  }): void {
+    if (patch.mode !== undefined) this.dodgeBurnMode = patch.mode;
+    if (patch.range !== undefined) this.dodgeBurnRange = patch.range;
+    if (patch.strength !== undefined) {
+      this.dodgeBurnStrength = Math.max(0.05, Math.min(1, patch.strength));
+    }
+    this.emitUiChange();
+  }
+
+  public setSmudgeBlurConfig(patch: { mode?: SmudgeBlurMode; strength?: number }): void {
+    if (patch.mode !== undefined) this.smudgeBlurMode = patch.mode;
+    if (patch.strength !== undefined) {
+      this.smudgeBlurStrength = Math.max(0.05, Math.min(1, patch.strength));
+    }
+    this.emitUiChange();
+  }
+
+  public setBucketConfig(patch: {
+    tolerance?: number;
+    contiguous?: boolean;
+    sampleAllLayers?: boolean;
+  }): void {
+    if (patch.tolerance !== undefined) {
+      this.bucketTolerance = Math.max(0, Math.min(100, Math.round(patch.tolerance)));
+    }
+    if (patch.contiguous !== undefined) this.bucketContiguous = patch.contiguous;
+    if (patch.sampleAllLayers !== undefined) this.bucketSampleAllLayers = patch.sampleAllLayers;
+    this.emitUiChange();
+  }
+
+  public updateGradientConfig(patch: Partial<GradientToolConfig>): void {
+    this.gradientConfig = {
+      ...this.gradientConfig,
+      ...patch,
+      opacity:
+        patch.opacity !== undefined
+          ? Math.max(1, Math.min(100, Math.round(patch.opacity)))
+          : this.gradientConfig.opacity,
+      stops: patch.stops ? patch.stops.map((s) => ({ ...s })) : this.gradientConfig.stops,
+    };
+    this.emitUiChange();
+  }
+
+  public setGradientModalOpen(open: boolean): void {
+    this.gradientModalOpen = open;
+    this.emitUiChange();
+  }
+
+  public setContentAwareMethod(method: 'telea' | 'patch'): void {
+    this.contentAwareMethod = method;
+    this.emitUiChange();
+  }
+
+  /**
+   * Ensures there is an unlocked sparse 256×256 TileStore `'raster'` layer ready for
+   * painting or retouching.
+   * - `'overlay'`: uses active raster layer or inserts a fresh transparent Paint Layer above.
+   * - `'promote-image'`: if active layer is an `'image'` layer, converts its full-res pixels
+   *   into a sparse TileStore raster layer so Eraser, Spot Heal, Dodge/Burn & Smudge edit it directly!
+   */
+  public ensureEditableRasterLayer(
+    strategy: 'overlay' | 'promote-image',
+    preferredName = 'Paint Layer'
+  ): StudioLayerNode | null {
+    const active = this.getActiveLayer();
+    if (active && active.kind === 'raster' && active.tileLayerId) {
+      if (isPixelsLocked(active)) {
+        this.statusMessage = `"${active.name}" has locked pixels — unlock it or add a new Paint Layer!`;
+        this.emitUiChange();
+        return null;
+      }
+      if (!this.tileStore.hasLayer(active.tileLayerId)) {
+        this.tileStore.createLayer(active.tileLayerId);
+      }
+      return active;
+    }
+
+    if (strategy === 'promote-image' && active && active.kind === 'image' && !isPixelsLocked(active)) {
+      const w = this.doc.width;
+      const h = this.doc.height;
+      const bmp =
+        typeof document !== 'undefined'
+          ? canvasToBitmap(
+              this.compositor.renderSingleLayerFullRes(active.id, this.doc, this.tileStore, this.assetStore)
+            )
+          : compositeDocumentToBitmap(
+              { ...this.doc, background: 'transparent', rootOrder: [active.id] },
+              this.tileStore,
+              this.assetStore
+            );
+      const tileLayerId = makeStudioId('tiles');
+      this.tileStore.importBitmap(tileLayerId, w, h, bmp.data, false);
+      const promoted: StudioLayerNode = {
+        ...active,
+        kind: 'raster',
+        imageAssetId: undefined,
+        tileLayerId,
+        transform: createDefaultTransform(w / 2, h / 2, 1),
+      };
+      this.doc = {
+        ...this.doc,
+        layersById: {
+          ...this.doc.layersById,
+          [active.id]: promoted,
+        },
+      };
+      this.compositor.invalidateLayer(active.id);
+      return promoted;
+    }
+
+    // Create a fresh sparse 256×256 raster paint layer right above the active layer
+    const tileLayerId = makeStudioId('tiles');
+    this.tileStore.createLayer(tileLayerId);
+    const created: StudioLayerNode = {
+      id: makeStudioId('rst'),
+      parentId: active?.kind === 'group' ? active.id : active?.parentId ?? null,
+      name: preferredName,
+      kind: 'raster',
+      visible: true,
+      locks: createDefaultLocks(),
+      colorTag: 'green',
+      opacity: 100,
+      fillOpacity: 100,
+      blendMode: 'normal',
+      clippingMask: false,
+      transform: createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1),
+      styles: createDefaultStyles(),
+      smartFilters: [],
+      tileLayerId,
+    };
+
+    const nextDoc = deepCloneDoc(this.doc);
+    nextDoc.layersById[created.id] = created;
+    if (created.parentId && nextDoc.layersById[created.parentId]?.kind === 'group') {
+      const sibs = [...(nextDoc.childOrderByGroup[created.parentId] ?? [])];
+      const idx = active ? sibs.indexOf(active.id) : -1;
+      if (idx >= 0) sibs.splice(idx + 1, 0, created.id);
+      else sibs.push(created.id);
+      nextDoc.childOrderByGroup[created.parentId] = sibs;
+    } else {
+      const root = [...nextDoc.rootOrder];
+      const idx = active ? root.indexOf(active.id) : -1;
+      if (idx >= 0) root.splice(idx + 1, 0, created.id);
+      else root.push(created.id);
+      nextDoc.rootOrder = root;
+    }
+    this.doc = nextDoc;
+    this.activeLayerId = created.id;
+    return created;
+  }
+
+  public beginBrushStroke(mode: 'paint' | 'erase'): { layerId: string } | null {
+    this.dragStartDoc = deepCloneDoc(this.doc);
+    const layer = this.ensureEditableRasterLayer(
+      mode === 'erase' ? 'promote-image' : 'overlay',
+      'Paint Layer'
+    );
+    if (!layer || !layer.tileLayerId) {
+      this.dragStartDoc = null;
+      return null;
+    }
+
+    const customTip = this.brush.customTipId
+      ? this.customTipsById.get(this.brush.customTipId) ?? null
+      : null;
+
+    const session = new BrushStrokeSession({
+      tileStore: this.tileStore,
+      tileLayerId: layer.tileLayerId,
+      docWidth: this.doc.width,
+      docHeight: this.doc.height,
+      settings: { ...this.brush },
+      symmetry: { ...this.symmetry },
+      seamlessWrap: this.doc.seamlessWrap.enabled,
+      mode,
+      selection: this.selection,
+      transparentLock: isTransparentLocked(layer),
+      customTip,
+      offsetX: layer.transform.x - this.doc.width / 2,
+      offsetY: layer.transform.y - this.doc.height / 2,
+    });
+
+    this.activeBrushSession = { session, layerId: layer.id, mode };
+    return { layerId: layer.id };
+  }
+
+  public pushBrushSample(sample: StrokeSample): void {
+    if (!this.activeBrushSession) return;
+    this.activeBrushSession.session.pushSample(sample);
+    this.compositor.invalidateLayer(this.activeBrushSession.layerId);
+    this.requestRender(true);
+  }
+
+  public endBrushStroke(): void {
+    const active = this.activeBrushSession;
+    if (!active) return;
+    this.activeBrushSession = null;
+    const diffs = active.session.finish();
+    const prev = this.dragStartDoc ?? deepCloneDoc(this.doc);
+    this.dragStartDoc = null;
+    this.eyedropperCache = null;
+    this.magneticEdgeMap = null;
+    this.renderNow(false);
+
+    if (diffs.length > 0 || JSON.stringify(prev.rootOrder) !== JSON.stringify(this.doc.rootOrder)) {
+      const label =
+        active.mode === 'erase'
+          ? 'Erased with Brush'
+          : this.symmetry.mode !== 'off'
+            ? `Painted (${this.symmetry.mode} Symmetry)`
+            : this.doc.seamlessWrap.enabled
+              ? 'Painted (3×3 Seamless Wrap)'
+              : `Painted with ${this.brush.presetId}`;
+      this.history.push(label, prev, deepCloneDoc(this.doc), diffs, this.captureThumbnail());
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      if (this.doc.seamlessWrap.enabled) {
+        this.scheduleSeamScoreRefresh();
+      }
+    }
+    this.emitUiChange();
+  }
+
+  public beginRetouchStroke(
+    tool: 'clone-stamp' | 'spot-heal' | 'dodge-burn' | 'smudge-blur',
+    startX: number,
+    startY: number
+  ): boolean {
+    if (tool === 'clone-stamp' || (tool === 'spot-heal' && this.healMode === 'manual')) {
+      if (!this.cloneSource) {
+        this.statusMessage = 'Hold Alt + Click on the canvas first to pick your source spot!';
+        this.emitUiChange();
+        return false;
+      }
+    }
+
+    this.dragStartDoc = deepCloneDoc(this.doc);
+    const strategy = tool === 'clone-stamp' ? 'overlay' : 'promote-image';
+    const layer = this.ensureEditableRasterLayer(
+      strategy,
+      tool === 'clone-stamp' ? 'Clone Stamp Layer' : 'Retouch Layer'
+    );
+    if (!layer || !layer.tileLayerId) {
+      this.dragStartDoc = null;
+      return false;
+    }
+
+    let sourceBitmap: RawBitmap | undefined;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (tool === 'clone-stamp' || (tool === 'spot-heal' && this.healMode === 'manual')) {
+      sourceBitmap = this.getCompositeBitmapSafe(this.cloneSampleAllLayers);
+      if (this.cloneAligned && this.cloneStrokeOffset) {
+        offsetX = this.cloneStrokeOffset.dx;
+        offsetY = this.cloneStrokeOffset.dy;
+      } else if (this.cloneSource) {
+        offsetX = this.cloneSource.x - startX;
+        offsetY = this.cloneSource.y - startY;
+        if (this.cloneAligned) {
+          this.cloneStrokeOffset = { dx: offsetX, dy: offsetY };
+        }
+      }
+    }
+
+    this.tileStore.beginStroke(layer.tileLayerId);
+    this.activeRetouchSession = {
+      tool,
+      layerId: layer.id,
+      tileLayerId: layer.tileLayerId,
+      sourceBitmap,
+      offsetX,
+      offsetY,
+      lastX: startX,
+      lastY: startY,
+      smudgeState: tool === 'smudge-blur' ? { carry: null, size: 0 } : undefined,
+    };
+
+    this.applySingleRetouchDab(startX, startY);
+    return true;
+  }
+
+  private applySingleRetouchDab(x: number, y: number): void {
+    const sess = this.activeRetouchSession;
+    if (!sess) return;
+    const layer = this.doc.layersById[sess.layerId];
+    const radius = Math.max(2, this.brush.size * 0.5);
+
+    if (sess.tool === 'clone-stamp' && sess.sourceBitmap) {
+      applyCloneStampDab(this.tileStore, sess.tileLayerId, x, y, {
+        docWidth: this.doc.width,
+        docHeight: this.doc.height,
+        radius,
+        hardness: this.brush.hardness,
+        opacity: this.brush.opacity * this.brush.flow,
+        sourceBitmap: sess.sourceBitmap,
+        offsetX: sess.offsetX,
+        offsetY: sess.offsetY,
+        symmetry: this.symmetry,
+        seamlessWrap: this.doc.seamlessWrap.enabled,
+        selection: this.selection,
+        transparentLock: layer ? isTransparentLocked(layer) : false,
+      });
+    } else if (sess.tool === 'spot-heal') {
+      applyHealDab(this.tileStore, sess.tileLayerId, x, y, {
+        docWidth: this.doc.width,
+        docHeight: this.doc.height,
+        radius,
+        mode: this.healMode,
+        sourceBitmap: sess.sourceBitmap,
+        offsetX: sess.offsetX,
+        offsetY: sess.offsetY,
+        selection: this.selection,
+      });
+    } else if (sess.tool === 'dodge-burn') {
+      applyDodgeBurnSpongeDab(this.tileStore, sess.tileLayerId, x, y, {
+        docWidth: this.doc.width,
+        docHeight: this.doc.height,
+        radius,
+        hardness: Math.min(0.6, this.brush.hardness),
+        mode: this.dodgeBurnMode,
+        range: this.dodgeBurnRange,
+        strength: this.dodgeBurnStrength,
+        selection: this.selection,
+      });
+    } else if (sess.tool === 'smudge-blur') {
+      applySmudgeBlurSharpenDab(this.tileStore, sess.tileLayerId, x, y, {
+        docWidth: this.doc.width,
+        docHeight: this.doc.height,
+        radius,
+        hardness: Math.min(0.65, this.brush.hardness),
+        mode: this.smudgeBlurMode,
+        strength: this.smudgeBlurStrength,
+        selection: this.selection,
+        smudgeState: sess.smudgeState,
+      });
+    }
+
+    this.compositor.invalidateLayer(sess.layerId);
+    this.requestRender(true);
+  }
+
+  public pushRetouchSample(x: number, y: number): void {
+    const sess = this.activeRetouchSession;
+    if (!sess) return;
+    const dist = Math.hypot(x - sess.lastX, y - sess.lastY);
+    const spacingMult = sess.tool === 'spot-heal' ? 0.45 : 0.25;
+    const step = Math.max(2, this.brush.size * spacingMult);
+    if (dist < step) return;
+    const steps = Math.max(1, Math.min(24, Math.ceil(dist / step)));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      this.applySingleRetouchDab(
+        sess.lastX + (x - sess.lastX) * t,
+        sess.lastY + (y - sess.lastY) * t
+      );
+    }
+    sess.lastX = x;
+    sess.lastY = y;
+  }
+
+  public endRetouchStroke(): void {
+    const sess = this.activeRetouchSession;
+    if (!sess) return;
+    this.activeRetouchSession = null;
+    const diffs = this.tileStore.endStroke();
+    const prev = this.dragStartDoc ?? deepCloneDoc(this.doc);
+    this.dragStartDoc = null;
+    this.eyedropperCache = null;
+    this.magneticEdgeMap = null;
+    this.renderNow(false);
+
+    if (diffs.length > 0) {
+      const labelMap: Record<typeof sess.tool, string> = {
+        'clone-stamp': 'Clone Stamped Area',
+        'spot-heal': this.healMode === 'spot' ? 'Spot Healed Blemish' : 'Healed Area',
+        'dodge-burn': `Applied ${this.dodgeBurnMode} (${this.dodgeBurnRange})`,
+        'smudge-blur': `Applied ${this.smudgeBlurMode} Brush`,
+      };
+      this.history.push(labelMap[sess.tool], prev, deepCloneDoc(this.doc), diffs, this.captureThumbnail());
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      if (this.doc.seamlessWrap.enabled) {
+        this.scheduleSeamScoreRefresh();
+      }
+    }
+    this.emitUiChange();
+  }
+
+  public runPaintBucketAt(x: number, y: number): void {
+    const prev = deepCloneDoc(this.doc);
+    const sampleBmp = this.getCompositeBitmapSafe(this.bucketSampleAllLayers);
+    const layer = this.ensureEditableRasterLayer('overlay', 'Paint Fill Layer');
+    if (!layer || !layer.tileLayerId) return;
+
+    this.tileStore.beginStroke(layer.tileLayerId);
+    const { filledPixels } = applyPaintBucketFill(this.tileStore, layer.tileLayerId, x, y, {
+      docWidth: this.doc.width,
+      docHeight: this.doc.height,
+      fillHex: this.brush.color,
+      opacity: this.brush.opacity,
+      tolerance: this.bucketTolerance,
+      contiguous: this.bucketContiguous,
+      sampleBitmap: sampleBmp,
+      seamlessWrap: this.doc.seamlessWrap.enabled,
+      selection: this.selection,
+    });
+    const diffs = this.tileStore.endStroke();
+    this.compositor.invalidateLayer(layer.id);
+    this.eyedropperCache = null;
+    this.renderNow(false);
+
+    if (diffs.length > 0) {
+      this.history.push('Paint Bucket Fill', prev, deepCloneDoc(this.doc), diffs, this.captureThumbnail());
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.statusMessage = `Filled ${filledPixels.toLocaleString()} pixels with ${this.brush.color}!`;
+      if (this.doc.seamlessWrap.enabled) this.scheduleSeamScoreRefresh();
+    } else {
+      this.doc = prev;
+      this.statusMessage = 'Nothing matched the Paint Bucket tolerance at that spot.';
+    }
+    this.emitUiChange();
+  }
+
+  public applyGradientStroke(x0: number, y0: number, x1: number, y1: number): void {
+    if (Math.hypot(x1 - x0, y1 - y0) < 3) return;
+    const prev = deepCloneDoc(this.doc);
+    const layer = this.ensureEditableRasterLayer('overlay', 'Gradient Layer');
+    if (!layer || !layer.tileLayerId) return;
+
+    this.tileStore.beginStroke(layer.tileLayerId);
+    applyGradientFill(this.tileStore, layer.tileLayerId, {
+      docWidth: this.doc.width,
+      docHeight: this.doc.height,
+      x0,
+      y0,
+      x1,
+      y1,
+      config: this.gradientConfig,
+      seamlessWrap: this.doc.seamlessWrap.enabled,
+      selection: this.selection,
+    });
+    const diffs = this.tileStore.endStroke();
+    this.compositor.invalidateLayer(layer.id);
+    this.eyedropperCache = null;
+    this.renderNow(false);
+
+    if (diffs.length > 0) {
+      this.history.push(
+        `Applied ${this.gradientConfig.type} Gradient`,
+        prev,
+        deepCloneDoc(this.doc),
+        diffs,
+        this.captureThumbnail()
+      );
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.statusMessage = `Painted ${this.gradientConfig.type} gradient!`;
+      if (this.doc.seamlessWrap.enabled) this.scheduleSeamScoreRefresh();
+    }
+    this.emitUiChange();
+  }
+
+  public getEyedropperPreviewAt(x: number, y: number): {
+    hex: string;
+    r: number;
+    g: number;
+    b: number;
+    patch: Uint8ClampedArray;
+    patchSize: number;
+  } | null {
+    if (!this.eyedropperCache || this.eyedropperCache.version !== this.snapshotVersion) {
+      this.eyedropperCache = {
+        version: this.snapshotVersion,
+        bitmap: this.getCompositeBitmapSafe(true),
+      };
+    }
+    const bmp = this.eyedropperCache.bitmap;
+    const sampled = sampleColorAt(bmp, x, y);
+    const patchSize = 9;
+    const half = 4;
+    const patch = new Uint8ClampedArray(patchSize * patchSize * 4);
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    for (let dy = -half; dy <= half; dy++) {
+      const py = Math.max(0, Math.min(bmp.height - 1, cy + dy));
+      for (let dx = -half; dx <= half; dx++) {
+        const px = Math.max(0, Math.min(bmp.width - 1, cx + dx));
+        const si = (py * bmp.width + px) * 4;
+        const di = ((dy + half) * patchSize + (dx + half)) * 4;
+        patch[di] = bmp.data[si];
+        patch[di + 1] = bmp.data[si + 1];
+        patch[di + 2] = bmp.data[si + 2];
+        patch[di + 3] = bmp.data[si + 3];
+      }
+    }
+    return {
+      hex: sampled.hex,
+      r: sampled.r,
+      g: sampled.g,
+      b: sampled.b,
+      patch,
+      patchSize,
+    };
+  }
+
+  public pickColorAt(x: number, y: number): SampledColor | null {
+    const bmp = this.getCompositeBitmapSafe(true);
+    const sampled = sampleColorAt(bmp, x, y);
+    this.brush = { ...this.brush, color: sampled.hex };
+    this.addRecentColorSwatch(sampled.hex, false);
+    this.statusMessage = `Picked color ${sampled.hex} (RGB ${sampled.r}, ${sampled.g}, ${sampled.b})!`;
+    this.emitUiChange();
+    return sampled;
+  }
+
+  public async runContentAwareFill(methodOverride?: 'telea' | 'patch'): Promise<void> {
+    if (!this.selection) {
+      this.statusMessage = 'Select an object or area first, then click Content-Aware Magic Fill!';
+      this.emitUiChange();
+      return;
+    }
+    if (this.retouchBusy) return;
+    this.retouchBusy = true;
+    const method = methodOverride ?? this.contentAwareMethod;
+    this.statusMessage =
+      method === 'patch'
+        ? 'Running Texture-Aware Magic Fill in background Worker...'
+        : 'Running Fast Content-Aware Magic Fill in background Worker...';
+    this.emitUiChange();
+
+    try {
+      const prev = deepCloneDoc(this.doc);
+      const srcBmp = this.getCompositeBitmapSafe(true);
+      const { bitmap, durationMs, viaWorker } = await this.workerClient.runContentAwareFill(
+        srcBmp,
+        this.selection,
+        method,
+        'content-aware-fill'
+      );
+
+      const layer = this.ensureEditableRasterLayer('promote-image', 'Magic Fill Layer');
+      if (!layer || !layer.tileLayerId) return;
+
+      this.tileStore.beginStroke(layer.tileLayerId);
+      const selData = this.selection.data;
+      const w = this.doc.width;
+      const h = this.doc.height;
+      const cols = Math.ceil(w / 256);
+      const rows = Math.ceil(h / 256);
+      for (let ty = 0; ty < rows; ty++) {
+        for (let tx = 0; tx < cols; tx++) {
+          const tox = tx * 256;
+          const toy = ty * 256;
+          const cw = Math.min(256, w - tox);
+          const ch = Math.min(256, h - toy);
+          let touched = false;
+          for (let ly = 0; ly < ch && !touched; ly++) {
+            const row = (toy + ly) * w + tox;
+            for (let lx = 0; lx < cw; lx++) {
+              if (selData[row + lx] > 0) {
+                touched = true;
+                break;
+              }
+            }
+          }
+          if (!touched) continue;
+          const tile = this.tileStore.ensureWritableTile(layer.tileLayerId, tx, ty);
+          for (let ly = 0; ly < ch; ly++) {
+            const py = toy + ly;
+            for (let lx = 0; lx < cw; lx++) {
+              const px = tox + lx;
+              const sv = selData[py * w + px];
+              if (sv === 0) continue;
+              const si = (py * w + px) * 4;
+              const di = (ly * 256 + lx) * 4;
+              const a = sv / 255;
+              tile.data[di] = Math.round(tile.data[di] * (1 - a) + bitmap.data[si] * a);
+              tile.data[di + 1] = Math.round(tile.data[di + 1] * (1 - a) + bitmap.data[si + 1] * a);
+              tile.data[di + 2] = Math.round(tile.data[di + 2] * (1 - a) + bitmap.data[si + 2] * a);
+              tile.data[di + 3] = Math.max(tile.data[di + 3], Math.round(bitmap.data[si + 3] * a));
+            }
+          }
+        }
+      }
+      const diffs = this.tileStore.endStroke();
+      this.compositor.invalidateLayer(layer.id);
+      this.eyedropperCache = null;
+      this.renderNow(false);
+      this.history.push(
+        'Content-Aware Magic Fill',
+        prev,
+        deepCloneDoc(this.doc),
+        diffs,
+        this.captureThumbnail()
+      );
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.statusMessage = `Content-Aware Magic Fill finished in ${durationMs}ms${viaWorker ? ' (Worker)' : ''}!`;
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Magic Fill failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.retouchBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  // --- Phase 5: Live 3×3 Seamless Tile Wrap Painting & Worker Seam Analysis / Auto-Repair ---
+
+  private scheduleSeamScoreRefresh(): void {
+    if (this.seamRefreshTimer) clearTimeout(this.seamRefreshTimer);
+    this.seamRefreshTimer = setTimeout(() => {
+      this.seamRefreshTimer = null;
+      void this.refreshSeamScore();
+    }, 180);
+  }
+
+  public setSeamlessWrapEnabled(enabled: boolean): void {
+    const prev = deepCloneDoc(this.doc);
+    this.doc = {
+      ...this.doc,
+      seamlessWrap: {
+        ...this.doc.seamlessWrap,
+        enabled,
+      },
+    };
+    this.history.push(
+      enabled ? 'Enabled 3×3 Seamless Wrap Paint' : 'Disabled Seamless Wrap Paint',
+      prev,
+      deepCloneDoc(this.doc),
+      [],
+      this.captureThumbnail()
+    );
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+
+    if (enabled) {
+      // Frame the canvas at ~42% scale so all 8 surrounding 3×3 wrap tiles appear live!
+      const fit3x3 = fitDocumentToViewport(
+        this.doc.width * 2.35,
+        this.doc.height * 2.35,
+        this.viewportCssW,
+        this.viewportCssH,
+        12
+      );
+      this.camera = {
+        zoom: clampZoom(fit3x3.zoom),
+        panX: (this.viewportCssW - this.doc.width * fit3x3.zoom) * 0.5,
+        panY: (this.viewportCssH - this.doc.height * fit3x3.zoom) * 0.5,
+      };
+      this.statusMessage =
+        'Live 3×3 Seamless Wrap ON! Paint across any edge and watch it wrap seamlessly across all tiles!';
+      void this.refreshSeamScore();
+    } else {
+      this.showSeamHeatmap = false;
+      this.fitToViewport();
+      this.statusMessage = 'Seamless Tile Wrap Mode turned off.';
+    }
+    this.requestRender(false);
+    this.emitUiChange();
+  }
+
+  public setSeamlessWrapPreviewMode(previewMode: 'grid' | 'half-drop' | 'half-brick'): void {
+    this.commitDoc(`Switched Wrap Preview (${previewMode})`, (draft) => {
+      draft.seamlessWrap = { ...draft.seamlessWrap, previewMode };
+    });
+    const labels = {
+      grid: '3×3 Grid',
+      'half-drop': 'Half-Drop Wallpaper',
+      'half-brick': 'Brick Offset',
+    };
+    this.statusMessage = `Switched live seamless preview to ${labels[previewMode]}!`;
+    this.emitUiChange();
+  }
+
+  public setShowSeamHeatmap(show: boolean): void {
+    this.showSeamHeatmap = show;
+    if (show && !this.seamHeatmapCanvas) {
+      void this.refreshSeamScore();
+    }
+    this.emitUiChange();
+  }
+
+  public setSeamRepairParams(patch: {
+    overlapPercent?: number;
+    lightingStrength?: number;
+  }): void {
+    if (patch.overlapPercent !== undefined) {
+      this.seamOverlapPercent = Math.max(5, Math.min(30, Math.round(patch.overlapPercent)));
+    }
+    if (patch.lightingStrength !== undefined) {
+      this.seamLightingStrength = Math.max(0, Math.min(1, patch.lightingStrength));
+    }
+    this.emitUiChange();
+  }
+
+  public getSeamHeatmapCanvas(): HTMLCanvasElement | null {
+    return this.seamHeatmapCanvas;
+  }
+
+  public async refreshSeamScore(): Promise<void> {
+    if (this.seamBusy) return;
+    this.seamBusy = true;
+    this.emitUiChange();
+    try {
+      const bmp = this.getCompositeBitmapSafe(true);
+      const res = await this.workerClient.runAnalyzeSeam(bmp, 'analyze-seam');
+      this.seamScore = {
+        score: res.score,
+        horizontalScore: res.horizontalScore,
+        verticalScore: res.verticalScore,
+      };
+      if (typeof document !== 'undefined') {
+        const c = document.createElement('canvas');
+        c.width = res.heatmap.width;
+        c.height = res.heatmap.height;
+        c.getContext('2d')!.putImageData(
+          new ImageData(new Uint8ClampedArray(res.heatmap.data), res.heatmap.width, res.heatmap.height),
+          0,
+          0
+        );
+        this.seamHeatmapCanvas = c;
+      }
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Could not analyze seam score: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.seamBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  public async runAutoSeamRepair(): Promise<void> {
+    if (this.seamBusy) return;
+    this.seamBusy = true;
+    this.statusMessage = 'Running 1-Click Auto Seam Repair in background Worker...';
+    this.emitUiChange();
+    try {
+      const prev = deepCloneDoc(this.doc);
+      const bmp = this.getCompositeBitmapSafe(true);
+      const res = await this.workerClient.runAutoFixSeam(
+        bmp,
+        {
+          overlapPercent: this.seamOverlapPercent,
+          lightingStrength: this.seamLightingStrength,
+        },
+        'auto-fix-seam'
+      );
+
+      const tileLayerId = makeStudioId('tiles');
+      this.tileStore.createLayer(tileLayerId);
+      this.tileStore.beginStroke(tileLayerId);
+      const cols = Math.ceil(res.bitmap.width / 256);
+      const rows = Math.ceil(res.bitmap.height / 256);
+      for (let ty = 0; ty < rows; ty++) {
+        for (let tx = 0; tx < cols; tx++) {
+          const tox = tx * 256;
+          const toy = ty * 256;
+          const cw = Math.min(256, res.bitmap.width - tox);
+          const ch = Math.min(256, res.bitmap.height - toy);
+          const tile = this.tileStore.ensureWritableTile(tileLayerId, tx, ty);
+          for (let y = 0; y < ch; y++) {
+            const srcOff = ((toy + y) * res.bitmap.width + tox) * 4;
+            tile.data.set(res.bitmap.data.subarray(srcOff, srcOff + cw * 4), y * 256 * 4);
+          }
+        }
+      }
+      const diffs = this.tileStore.endStroke();
+
+      const repairedLayer: StudioLayerNode = {
+        id: makeStudioId('rst'),
+        parentId: null,
+        name: 'Seamless Auto-Repaired Tile',
+        kind: 'raster',
+        visible: true,
+        locks: createDefaultLocks(),
+        colorTag: 'mint',
+        opacity: 100,
+        fillOpacity: 100,
+        blendMode: 'normal',
+        clippingMask: false,
+        transform: createDefaultTransform(this.doc.width / 2, this.doc.height / 2, 1),
+        styles: createDefaultStyles(),
+        smartFilters: [],
+        tileLayerId,
+      };
+
+      const nextDoc = deepCloneDoc(this.doc);
+      nextDoc.layersById[repairedLayer.id] = repairedLayer;
+      nextDoc.rootOrder.push(repairedLayer.id);
+      nextDoc.seamlessWrap = { ...nextDoc.seamlessWrap, enabled: true };
+      this.doc = nextDoc;
+      this.activeLayerId = repairedLayer.id;
+      this.seamScore = {
+        score: res.score,
+        horizontalScore: res.horizontalScore,
+        verticalScore: res.verticalScore,
+      };
+      this.renderNow(false);
+      this.history.push(
+        `Auto Seam Repair (Score ${res.score}/100)`,
+        prev,
+        deepCloneDoc(this.doc),
+        diffs,
+        this.captureThumbnail()
+      );
+      this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+      this.statusMessage = `Auto Seam Repair done! Seam Continuity Score is now ${res.score}/100 (${res.durationMs}ms)!`;
+      void this.refreshSeamScore();
+    } catch (err) {
+      if (!(err instanceof WorkerCancelledError)) {
+        this.statusMessage = `Auto Seam Repair failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      this.seamBusy = false;
+      this.emitUiChange();
+    }
+  }
+
+  public applyToroidalOffset50(): void {
+    const prev = deepCloneDoc(this.doc);
+    const layer = this.ensureEditableRasterLayer('promote-image', 'Offset Tile Layer');
+    if (!layer || !layer.tileLayerId) return;
+
+    const cur = this.tileStore.extractRegion(layer.tileLayerId, 0, 0, this.doc.width, this.doc.height);
+    const shifted = toroidalOffset(cur);
+    this.tileStore.beginStroke(layer.tileLayerId);
+    const cols = Math.ceil(this.doc.width / 256);
+    const rows = Math.ceil(this.doc.height / 256);
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        const tox = tx * 256;
+        const toy = ty * 256;
+        const cw = Math.min(256, this.doc.width - tox);
+        const ch = Math.min(256, this.doc.height - toy);
+        const tile = this.tileStore.ensureWritableTile(layer.tileLayerId, tx, ty);
+        for (let y = 0; y < ch; y++) {
+          const srcOff = ((toy + y) * this.doc.width + tox) * 4;
+          tile.data.set(shifted.data.subarray(srcOff, srcOff + cw * 4), y * 256 * 4);
+        }
+      }
+    }
+    const diffs = this.tileStore.endStroke();
+    this.compositor.invalidateLayer(layer.id);
+    this.renderNow(false);
+    this.history.push(
+      '50% Toroidal Seam Offset',
+      prev,
+      deepCloneDoc(this.doc),
+      diffs,
+      this.captureThumbnail()
+    );
+    this.recoverySaver.schedule(this.doc, this.tileStore, this.assetStore);
+    this.statusMessage = 'Shifted tile by 50% so outer seams are right in the center — paint over them cleanly!';
+    if (this.doc.seamlessWrap.enabled) this.scheduleSeamScoreRefresh();
+    this.emitUiChange();
+  }
+
   // --- Selection Operations (Phase 4 Pro Selection Suite + Transferable Worker RPC) ---
 
   private setSelectionInternal(mask: SelectionMask | null): void {
@@ -3181,11 +4427,15 @@ export class StudioEngine {
     }
 
     this.doc = rec.doc;
+    this.hydrateBrushAssetsFromDoc();
     this.activeLayerId = this.doc.rootOrder[this.doc.rootOrder.length - 1] ?? null;
     this.recoveryMeta = null;
     this.fitToViewport();
     this.renderNow(false);
     this.history.init(this.doc, this.captureThumbnail());
+    if (this.doc.seamlessWrap?.enabled) {
+      void this.refreshSeamScore();
+    }
     this.statusMessage = `Restored "${this.doc.name}" from automatic crash recovery!`;
     this.emitUiChange();
   }
@@ -3234,15 +4484,17 @@ export class StudioEngine {
     this.emitUiChange();
   }
 
-  public serializeProjectJsonString(): string {
+  public exportProjectPayload(): SerializedPhase5Project {
+    this.syncBrushAssetsOntoDoc();
     const assets: Record<string, string> = {};
-    for (const id of this.assetStore.listIds()) {
-      const entry = this.assetStore.get(id);
-      if (entry?.canvas) assets[id] = entry.canvas.toDataURL('image/png');
-    }
+    const tileLayers: Record<string, string> = {};
 
-    const maskDataUrls: Record<string, string> = {};
     if (typeof document !== 'undefined') {
+      for (const id of this.assetStore.listIds()) {
+        const entry = this.assetStore.get(id);
+        if (entry?.canvas) assets[id] = entry.canvas.toDataURL('image/png');
+      }
+
       for (const layer of Object.values(this.doc.layersById)) {
         if (layer.mask?.tileLayerId) {
           const bmp = this.tileStore.extractRegion(
@@ -3256,40 +4508,66 @@ export class StudioEngine {
           const c = document.createElement('canvas');
           c.width = bmp.width;
           c.height = bmp.height;
-          c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(bmp.data), bmp.width, bmp.height), 0, 0);
-          maskDataUrls[layer.mask.tileLayerId] = c.toDataURL('image/png');
+          c.getContext('2d')!.putImageData(
+            new ImageData(new Uint8ClampedArray(bmp.data), bmp.width, bmp.height),
+            0,
+            0
+          );
+          tileLayers[layer.mask.tileLayerId] = c.toDataURL('image/png');
         }
         if (layer.tileLayerId) {
-          const bmp = this.tileStore.extractRegion(layer.tileLayerId, 0, 0, this.doc.width, this.doc.height);
+          const bmp = this.tileStore.extractRegion(
+            layer.tileLayerId,
+            0,
+            0,
+            this.doc.width,
+            this.doc.height
+          );
           const c = document.createElement('canvas');
           c.width = bmp.width;
           c.height = bmp.height;
-          c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(bmp.data), bmp.width, bmp.height), 0, 0);
-          maskDataUrls[layer.tileLayerId] = c.toDataURL('image/png');
+          c.getContext('2d')!.putImageData(
+            new ImageData(new Uint8ClampedArray(bmp.data), bmp.width, bmp.height),
+            0,
+            0
+          );
+          tileLayers[layer.tileLayerId] = c.toDataURL('image/png');
         }
       }
     }
 
-    const payload = {
+    const sparseTileLayers = serializeReferencedSparseTiles(this.doc, this.tileStore);
+    return {
       version: 2,
       app: 'PigTure Studio Pro',
-      doc: this.doc,
+      doc: deepCloneDoc(this.doc),
       assets,
-      tileLayers: maskDataUrls,
+      tileLayers,
+      sparseTileLayers,
+      customBrushPresets: [...this.customBrushPresets],
+      colorSwatches: [...this.colorSwatches],
     };
-    return JSON.stringify(payload);
+  }
+
+  public serializeProjectJsonString(): string {
+    return JSON.stringify(this.exportProjectPayload());
   }
 
   public saveProjectJson(): void {
     const jsonText = this.serializeProjectJsonString();
     const blob = new Blob([jsonText], { type: 'application/json' });
-    downloadBlob(blob, `${(this.doc.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pigture.json`);
+    downloadBlob(
+      blob,
+      `${(this.doc.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pigture.json`
+    );
     this.statusMessage = 'Saved your editable project (.pigture.json)!';
     this.emitUiChange();
   }
 
-  public async loadProjectJsonString(jsonText: string, fileName = 'project.pigture.json'): Promise<void> {
-    const parsed = JSON.parse(jsonText);
+  public async importProjectPayload(
+    parsed: Record<string, unknown>,
+    sourceLabel = 'project.pigture.json'
+  ): Promise<void> {
     const loadDataUrl = (url?: string): Promise<HTMLCanvasElement | undefined> =>
       url && typeof document !== 'undefined' && typeof Image !== 'undefined'
         ? new Promise((resolve) => {
@@ -3310,31 +4588,55 @@ export class StudioEngine {
     this.assetStore.clear();
 
     if (parsed.version === 2 && parsed.doc) {
-      for (const [id, url] of Object.entries<string>(parsed.assets ?? {})) {
+      const assetsObj = (parsed.assets ?? {}) as Record<string, string>;
+      for (const [id, url] of Object.entries(assetsObj)) {
         const c = await loadDataUrl(url);
         if (c) this.assetStore.registerCanvas(id, c);
       }
-      for (const [tlId, url] of Object.entries<string>(parsed.tileLayers ?? {})) {
-        const c = await loadDataUrl(url);
-        if (c) {
-          const bmp = canvasToBitmap(c);
-          this.tileStore.importBitmap(tlId, bmp.width, bmp.height, bmp.data, true);
+
+      const sparse = parsed.sparseTileLayers as
+        | SerializedPhase5Project['sparseTileLayers']
+        | undefined;
+      if (sparse && Object.keys(sparse).length > 0) {
+        restoreSparseTiles(sparse, this.tileStore);
+      } else {
+        const tileLayersObj = (parsed.tileLayers ?? {}) as Record<string, string>;
+        for (const [tlId, url] of Object.entries(tileLayersObj)) {
+          const c = await loadDataUrl(url);
+          if (c) {
+            const bmp = canvasToBitmap(c);
+            this.tileStore.importBitmap(tlId, bmp.width, bmp.height, bmp.data, true);
+          }
         }
       }
+
       const loadedDoc = parsed.doc as StudioDocument;
-      // Ensure every loaded layer has a valid smartFilters array for forward/backward compatibility
       for (const layer of Object.values(loadedDoc.layersById ?? {})) {
         if (!Array.isArray(layer.smartFilters)) {
           layer.smartFilters = [];
         }
       }
+      if (!loadedDoc.seamlessWrap) {
+        loadedDoc.seamlessWrap = { enabled: false, previewMode: 'grid' };
+      }
+      if (Array.isArray(parsed.customBrushPresets)) {
+        loadedDoc.customBrushPresets = parsed.customBrushPresets as SerializedBrushPreset[];
+      }
+      if (Array.isArray(parsed.colorSwatches)) {
+        loadedDoc.colorSwatches = parsed.colorSwatches as string[];
+      }
       this.doc = loadedDoc;
+      this.hydrateBrushAssetsFromDoc();
     } else if (Array.isArray(parsed.layers)) {
       // Backward compatibility for legacy v1 .pigture.json!
-      const w = parsed.width ?? 900;
-      const h = parsed.height ?? 600;
-      const nextDoc = createEmptyDocument({ name: fileName.replace(/\.json$/i, ''), width: w, height: h });
-      for (const raw of parsed.layers) {
+      const w = (parsed.width as number | undefined) ?? 900;
+      const h = (parsed.height as number | undefined) ?? 600;
+      const nextDoc = createEmptyDocument({
+        name: sourceLabel.replace(/\.json$/i, ''),
+        width: w,
+        height: h,
+      });
+      for (const raw of parsed.layers as Array<Record<string, any>>) {
         const id = raw.id || makeStudioId('lyr');
         let assetId: string | undefined;
         if (raw.sourceCanvas) {
@@ -3446,8 +4748,16 @@ export class StudioEngine {
     this.fitToViewport();
     this.renderNow(false);
     this.history.init(this.doc, this.captureThumbnail());
-    this.statusMessage = `Reloaded "${fileName}" (${this.doc.width}×${this.doc.height}px)!`;
+    if (this.doc.seamlessWrap?.enabled) {
+      void this.refreshSeamScore();
+    }
+    this.statusMessage = `Reloaded "${sourceLabel}" (${this.doc.width}×${this.doc.height}px)!`;
     this.emitUiChange();
+  }
+
+  public async loadProjectJsonString(jsonText: string, fileName = 'project.pigture.json'): Promise<void> {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    await this.importProjectPayload(parsed, fileName);
   }
 
   public async loadProjectJson(file: File): Promise<void> {
@@ -3665,12 +4975,64 @@ export class StudioEngine {
       case 'project.save':
         this.saveProjectJson();
         return;
+      case 'tool.brush':
+        this.selectTool('brush');
+        return;
+      case 'tool.eraser':
+        this.selectTool('eraser');
+        return;
+      case 'tool.clone-stamp':
+        this.selectTool('clone-stamp');
+        return;
+      case 'tool.spot-heal':
+        this.selectTool('spot-heal');
+        return;
+      case 'tool.dodge-burn':
+        this.selectTool('dodge-burn');
+        return;
+      case 'tool.smudge-blur':
+        this.selectTool('smudge-blur');
+        return;
+      case 'tool.paint-bucket':
+        this.selectTool('paint-bucket');
+        return;
+      case 'tool.gradient':
+        this.selectTool('gradient');
+        return;
+      case 'tool.eyedropper':
+        this.selectTool('eyedropper');
+        return;
+      case 'brush.gradient-editor':
+        this.setGradientModalOpen(true);
+        return;
+      case 'brush.custom-tip-from-selection':
+        this.createCustomBrushFromSelection();
+        return;
+      case 'brush.symmetry-mandala':
+        this.updateSymmetry({ mode: 'mandala', spokes: 6, showGuides: true });
+        this.selectTool('brush');
+        return;
+      case 'retouch.content-aware-fill':
+        void this.runContentAwareFill();
+        return;
+      case 'wrap.toggle':
+        this.setActiveInspectorTab('wrap');
+        this.setSeamlessWrapEnabled(!this.doc.seamlessWrap.enabled);
+        return;
+      case 'wrap.auto-repair':
+        this.setActiveInspectorTab('wrap');
+        void this.runAutoSeamRepair();
+        return;
       default:
         this.emitUiChange();
     }
   }
 
   public dispose(): void {
+    if (this.seamRefreshTimer) {
+      clearTimeout(this.seamRefreshTimer);
+      this.seamRefreshTimer = null;
+    }
     if (this.rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

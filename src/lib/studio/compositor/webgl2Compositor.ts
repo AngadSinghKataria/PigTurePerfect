@@ -35,6 +35,7 @@ import {
   smartFilterNeedsBlurPrepass,
 } from './filterShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
+import { drawSeamlessTilePreview } from '../brush/brushEngine';
 import {
   APPLY_MASK_FRAG_SRC,
   hasActiveLayerStyles,
@@ -1463,6 +1464,21 @@ export class WebGL2Compositor implements StudioCompositor {
     const docScreenY = viewport.panY;
     const docScreenW = doc.width * viewport.zoom;
     const docScreenH = doc.height * viewport.zoom;
+
+    // Live 3×3 Grid / Half-Drop / Brick Seamless Tile Preview around center canvas
+    if (doc.seamlessWrap?.enabled) {
+      tctx.imageSmoothingEnabled = viewport.zoom < PIXEL_GRID_ZOOM_THRESHOLD;
+      tctx.imageSmoothingQuality = viewport.interactiveProxy ? 'medium' : 'high';
+      drawSeamlessTilePreview(
+        tctx,
+        this.glCanvas,
+        docScreenX,
+        docScreenY,
+        docScreenW,
+        docScreenH,
+        doc.seamlessWrap.previewMode
+      );
+    }
 
     tctx.save();
     tctx.fillStyle = '#F8F5F2';

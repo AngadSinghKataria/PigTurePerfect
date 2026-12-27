@@ -225,6 +225,16 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({ engine
           </button>
           <button
             type="button"
+            disabled={snap.retouchBusy}
+            onClick={() => void engine.runContentAwareFill()}
+            data-contextual-magic-fill
+            className="comic-btn comic-btn-pink px-2.5 py-1 text-[11px] disabled:opacity-50"
+            title="Fill the selected region seamlessly from surrounding pixels in Web Worker"
+          >
+            {snap.retouchBusy ? 'Magic Filling...' : 'Magic Fill'}
+          </button>
+          <button
+            type="button"
             onClick={() => engine.invertSelection()}
             className="comic-btn comic-btn-white px-2 py-1 text-[11px]"
           >
