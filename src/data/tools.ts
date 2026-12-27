@@ -765,46 +765,51 @@ export const TOOLS: ToolMeta[] = [
     name: 'Comic Text, Meme Captions & Font Explorer',
     shortName: 'Text & Fonts',
     category: 'Filters, Draw, Text & GIFs',
-    badge: 'Curved Text & Fonts',
+    badge: 'Bubbles & Fonts',
     accentColor: '#FFD23F',
     pigVariant: 'text-fonts',
-    title: 'Add Curved Text, Speech Bubbles & Outlines to Photos + Free Font Viewer',
+    title: 'Add Curved Text, Resizable Speech Bubbles & Custom Dialog Boxes to Photos + Free Font Viewer',
     description:
-      'Make bold YouTube thumbnails, memes, and comic speech bubbles with curved text, double outlines, and color gradients — plus peek inside any .ttf, .otf, or .woff font file and save letters as crisp SVG art.',
+      'Make bold YouTube thumbnails, memes, comic speech bubbles, and custom styled or uploaded dialog boxes with separate box sizing and movable inner text — plus peek inside any .ttf, .otf, or .woff font file and save letters as crisp SVG art.',
     tagline:
-      'Design curved headlines, bold double outlines, gradient text, and speech bubbles — plus peek inside any font file (.ttf/.otf) and save letters as SVG.',
+      'Resize speech bubbles separately from font size, style or upload custom dialog boxes, slide words right inside the box, and save crisp SVG letters from any font.',
     comicTip:
-      'Oink! Bend your text into an arch for stickers and thumbnails, or open the "Font Explorer" tab to turn any custom font into crisp SVG cutouts!',
+      'Oink! Drag the corner dots on your speech bubble to resize it without changing your text size, or grab your words to slide them right inside the box!',
     quickAnswer:
-      'PigTure Perfect Text & Fonts packs two creative tools into one private browser page: a Comic & Meme Text Maker (curved/arched text, double outlines, hard shadows, color gradients, comic speech bubbles, and custom font upload) and a Local Font Explorer (powered by opentype.js) where you can drop any .ttf, .otf, or .woff font file to browse every letter and symbol, view font details, and download words or individual characters as crisp SVG vector art.',
+      'PigTure Perfect Text & Fonts packs two creative tools into one private browser page: a Comic & Meme Text Maker (curved/arched text, double outlines, hard shadows, color gradients, independently resizable speech bubbles, custom styled or uploaded PNG/SVG/WebP dialog boxes, draggable text inside boxes, and custom font upload) and a Local Font Explorer (powered by opentype.js) where you can drop any .ttf, .otf, or .woff font file to browse every letter and symbol, view font details, and download words or individual characters as crisp SVG vector art.',
     howToSteps: [
       { name: 'Pick Text & Meme Maker or Font Explorer', text: 'Create bold headlines over a photo or clear sticker background, or switch tabs to inspect font files.' },
       {
-        name: 'Style your words',
-        text: 'Type your caption, pick a fun font (or upload your own), and dial Curve/Arch, Double Outlines, Color Gradient, Drop Shadow, and Speech Bubble.',
+        name: 'Style your words & pick a bubble or dialog box',
+        text: 'Type your caption, pick a fun font (or upload your own), and choose Speech Bubble or Custom Dialog Box (Comic Box, RPG Game Box with speaker tag, Thought Cloud, Shout Burst, or upload your own PNG/SVG/WebP box image).',
       },
       {
-        name: 'Explore font files & save SVG letters',
-        text: 'In the Font Explorer tab, drop any .ttf, .otf, or .woff file to view all its letters & symbols and turn any word into crisp SVG outlines.',
+        name: 'Resize the box & slide your words inside',
+        text: 'Drag the corner handles or use Box Width & Box Height sliders to resize your box separately from your text size — then drag your words right inside the box or fine-tune them with Left/Right and Up/Down sliders.',
       },
-      { name: 'Download your art', text: 'Save your finished headline as a PNG (with or without a background), or grab standalone SVG/PNG letters.' },
+      { name: 'Download clean art or SVG letters', text: 'Save your finished picture as PNG, WebP, or JPEG with zero guide lines, or switch to Font Explorer to turn any word into crisp SVG outlines.' },
     ],
     specs: [
-      { label: 'Text Styles', value: 'Curved/Arched Text, Double Outlines, Hard Comic Shadow, Color Gradients, Speech Bubbles, Letter & Line Spacing' },
-      { label: 'Fonts', value: 'Built-in fun display/meme fonts + upload your own .ttf, .otf, .woff, or .woff2 font' },
-      { label: 'Font Explorer', value: 'Powered locally by opentype.js — Font details, size metrics, OpenType tables & clickable letter/symbol map' },
-      { label: 'SVG Outlines', value: 'Convert any typed text to pure SVG vector paths + download single characters as SVG or PNG' },
+      { label: 'Speech Bubbles & Sizing', value: 'Independent Box Width & Height (sliders + 8 on-canvas resize handles), Fit Box to Text, 5 Tail Positions' },
+      { label: 'Custom Dialog Boxes', value: '5 Styled Presets (Comic Box, Rounded Dialog, RPG Game Box with Speaker Tag, Thought Cloud, Shout Burst) + Upload Custom PNG/SVG/WebP Box Image' },
+      { label: 'Text Inside Box & Effects', value: 'Drag Text Inside Box (Auto / Move Text / Move Box modes), Left/Right & Up/Down Sliders, Keep Text Inside Box Toggle, Curved Text & Double Outlines' },
+      { label: 'Font Explorer & SVG Outlines', value: 'Built-in fun fonts + upload .ttf/.otf/.woff/.woff2 + opentype.js letter/symbol map & pure SVG vector path export' },
     ],
     faqs: [
       {
-        question: 'How do I add curved text or a comic speech bubble to a photo?',
+        question: 'Can I resize the speech bubble without changing my font size?',
         answer:
-          'Click "Add Background Photo", type your words, check "Speech Bubble" if you want a comic frame, and drag the "Curve / Arch" slider left or right to bend your headline into a fun arc.',
+          'Yes! Speech bubble and dialog box width and height are completely separate from your text size. Drag the corner or edge handles right on the canvas or use the Box Width and Box Height sliders — your text size stays exactly where you set it.',
+      },
+      {
+        question: 'Can I upload my own custom dialog box image and move the text inside it?',
+        answer:
+          'Yes! Pick "Custom Dialog Box", click "Upload Box Image", and choose any transparent PNG, SVG, or WebP frame. Then drag your words right inside the box (or use the Left/Right and Up/Down sliders) and download a clean PNG, WebP, or JPEG with zero guide handles.',
       },
       {
         question: 'Can I turn words from my own .ttf or .otf font into SVG shapes for Cricut or design apps?',
         answer:
-          'Yes! Open the "Font Explorer" tab, upload your .ttf or .otf font file, type your phrase, and click "Download Text as SVG" to get clean vector paths that work in Cricut, Illustrator, Figma, and Inkscape without needing the font installed.',
+          'Yes! Open the "Font Explorer" tab, upload your .ttf or .otf font file, type your phrase, and click "Save Text as SVG" to get clean vector paths that work in Cricut, Illustrator, Figma, and Inkscape without needing the font installed.',
       },
     ],
     relatedSlugs: ['brushes-vectors', 'studio', 'add-watermark', 'slice-export'],
