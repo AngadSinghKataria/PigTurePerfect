@@ -2,6 +2,9 @@
 
 import type { WorkerInboundMessage, WorkerOutboundMessage } from './protocol';
 import { executeWorkerTask } from './taskRunner';
+import { registerPhase5WorkerHandlers } from '../brush/retouchTools';
+
+registerPhase5WorkerHandlers();
 
 const cancelledIds = new Set<number>();
 

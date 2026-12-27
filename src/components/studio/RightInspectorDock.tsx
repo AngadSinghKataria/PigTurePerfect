@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
 import { panelRegistry } from '@/lib/studio/registries';
+import { BrushInspector } from './brush/BrushInspector';
+import { SeamlessWrapPanel } from './brush/SeamlessWrapPanel';
 import { LayerStackPanel } from './layers/LayerStackPanel';
 
 interface RightInspectorDockProps {
@@ -51,6 +53,12 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ engine, 
 
       {/* TAB 1: FULL LAYER STACK, GROUPS, 27 BLEND MODES, MASKS & LIVE FX */}
       {activeTab === 'layers' && <LayerStackPanel engine={engine} snap={snap} />}
+
+      {/* TAB 1b (Phase 5): PRO BRUSH, SYMMETRY, RETOUCH & GRADIENTS */}
+      {activeTab === 'brush' && <BrushInspector engine={engine} snap={snap} />}
+
+      {/* TAB 1c (Phase 5): LIVE 3×3 SEAMLESS TILE WRAP PAINTING */}
+      {activeTab === 'wrap' && <SeamlessWrapPanel engine={engine} snap={snap} />}
 
       {/* TAB 2: CUTOUT & CANVAS */}
       {activeTab === 'cutout' && (

@@ -17,6 +17,7 @@ import {
 import { blendChannel27, compositeRgbaBuffers } from './blendShaders';
 import type { RenderOptions, StudioCompositor } from './interface';
 import { applyLayerStylesCpu, featherAlphaBuffer, hasActiveLayerStyles } from './layerStyleShaders';
+import { drawSeamlessTilePreview } from '../brush/brushEngine';
 
 function clamp255(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
@@ -1192,6 +1193,21 @@ export class Canvas2DCompositor implements StudioCompositor {
     const docScreenY = viewport.panY;
     const docScreenW = doc.width * viewport.zoom;
     const docScreenH = doc.height * viewport.zoom;
+
+    // Live 3×3 Grid / Half-Drop / Brick Seamless Tile Preview around center canvas
+    if (doc.seamlessWrap?.enabled) {
+      tctx.imageSmoothingEnabled = viewport.zoom < PIXEL_GRID_ZOOM_THRESHOLD;
+      tctx.imageSmoothingQuality = viewport.interactiveProxy ? 'medium' : 'high';
+      drawSeamlessTilePreview(
+        tctx,
+        this.compCanvas,
+        docScreenX,
+        docScreenY,
+        docScreenW,
+        docScreenH,
+        doc.seamlessWrap.previewMode
+      );
+    }
 
     // Document checkerboard backdrop for transparent areas
     tctx.save();
