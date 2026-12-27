@@ -1,0 +1,678 @@
+import type { AdjustmentConfig, InspectorTabId, SmartFilterKind, ToolId, WorkspaceMode } from './types';
+
+export type ToolGroup = 'navigate' | 'transform' | 'select' | 'paint' | 'vector' | 'retouch';
+
+export interface ToolDefinition {
+  id: ToolId;
+  label: string;         // Warm plain-English label (e.g. "Box Cutout")
+  proLabel?: string;     // Optional pro synonym (e.g. "Rectangular Marquee")
+  tooltip: string;
+  shortcut?: string;     // Single key hint shown in dock (e.g. "V", "C")
+  group: ToolGroup;
+  icon:
+    | 'move'
+    | 'crop'
+    | 'perspective'
+    | 'mask-paint'
+    | 'sel-rect'
+    | 'sel-ellipse'
+    | 'sel-lasso'
+    | 'sel-poly'
+    | 'sel-pen'
+    | 'sel-wand'
+    | 'hand'
+    | 'zoom'
+    | 'brush'
+    | 'eraser'
+    | 'shape'
+    | 'text'
+    | 'eyedropper'
+    | 'sparkles';
+  cursor?: string;
+  proOnly?: boolean;
+  order: number;
+}
+
+export interface CommandContext {
+  executeBuiltin: (actionId: string, payload?: unknown) => void;
+}
+
+export interface CommandDefinition {
+  id: string;
+  label: string;          // Plain-English command title
+  subtitle?: string;      // Friendly hint / Photoshop term
+  category: 'Document' | 'Layers' | 'Cutout & Mask' | 'View' | 'Export' | 'Tools' | 'Looks';
+  keywords: string[];     // Plain English + PS terms for fuzzy search
+  shortcut?: string;
+  proOnly?: boolean;
+  run?: (ctx: CommandContext) => void;
+}
+
+export interface AdjustmentDefinition {
+  type: AdjustmentConfig['type'];
+  label: string;
+  proLabel?: string;
+  description: string;
+  category: 'Light' | 'Color' | 'Creative';
+  createDefault: () => AdjustmentConfig;
+  order: number;
+}
+
+export interface FilterDefinition {
+  kind: SmartFilterKind;
+  label: string;
+  description: string;
+  category: 'Blur' | 'Sharpen' | 'Stylize' | 'Distort' | 'Noise';
+  defaultParams: Record<string, number | string | boolean>;
+  order: number;
+}
+
+export interface InspectorPanelDefinition {
+  id: InspectorTabId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  proOnly?: boolean;
+  order: number;
+}
+
+class ToolRegistry {
+  private items = new Map<ToolId, ToolDefinition>();
+
+  register(def: ToolDefinition): void {
+    this.items.set(def.id, def);
+  }
+
+  get(id: ToolId): ToolDefinition | undefined {
+    return this.items.get(id);
+  }
+
+  list(mode: WorkspaceMode = 'pro'): ToolDefinition[] {
+    return Array.from(this.items.values())
+      .filter((t) => mode === 'pro' || !t.proOnly)
+      .sort((a, b) => a.order - b.order);
+  }
+
+  listByGroup(mode: WorkspaceMode = 'pro'): Record<ToolGroup, ToolDefinition[]> {
+    const out: Record<ToolGroup, ToolDefinition[]> = {
+      navigate: [],
+      transform: [],
+      select: [],
+      paint: [],
+      vector: [],
+      retouch: [],
+    };
+    for (const item of this.list(mode)) {
+      out[item.group].push(item);
+    }
+    return out;
+  }
+}
+
+class CommandRegistry {
+  private items = new Map<string, CommandDefinition>();
+
+  register(def: CommandDefinition): void {
+    this.items.set(def.id, def);
+  }
+
+  get(id: string): CommandDefinition | undefined {
+    return this.items.get(id);
+  }
+
+  list(mode: WorkspaceMode = 'pro'): CommandDefinition[] {
+    return Array.from(this.items.values()).filter((c) => mode === 'pro' || !c.proOnly);
+  }
+
+  /**
+   * Fuzzy command search scoring exact substring matches, word-prefix matches,
+   * and ordered subsequence characters across label, subtitle, category, and keywords.
+   */
+  search(query: string, mode: WorkspaceMode = 'pro'): CommandDefinition[] {
+    const all = this.list(mode);
+    const q = query.trim().toLowerCase();
+    if (!q) return all;
+
+    const terms = q.split(/\s+/).filter(Boolean);
+    const scored: Array<{ item: CommandDefinition; score: number }> = [];
+
+    for (const item of all) {
+      const label = item.label.toLowerCase();
+      const subtitle = (item.subtitle ?? '').toLowerCase();
+      const cat = item.category.toLowerCase();
+      const kw = item.keywords.join(' ').toLowerCase();
+      const haystack = `${label} ${subtitle} ${cat} ${kw}`;
+
+      let total = 0;
+      let matchedAll = true;
+      for (const term of terms) {
+        let s = 0;
+        if (label === term) s = 120;
+        else if (label.startsWith(term)) s = 95;
+        else if (label.includes(term)) s = 75;
+        else if (kw.includes(term)) s = 60;
+        else if (subtitle.includes(term) || cat.includes(term)) s = 45;
+        else {
+          // Ordered subsequence fuzzy match
+          let hi = 0;
+          let ti = 0;
+          let streak = 0;
+          let maxStreak = 0;
+          while (hi < haystack.length && ti < term.length) {
+            if (haystack[hi] === term[ti]) {
+              ti++;
+              streak++;
+              if (streak > maxStreak) maxStreak = streak;
+            } else {
+              streak = 0;
+            }
+            hi++;
+          }
+          if (ti === term.length) {
+            s = 15 + maxStreak * 6;
+          }
+        }
+        if (s === 0) {
+          matchedAll = false;
+          break;
+        }
+        total += s;
+      }
+
+      if (matchedAll) {
+        scored.push({ item, score: total });
+      }
+    }
+
+    return scored.sort((a, b) => b.score - a.score).map((x) => x.item);
+  }
+}
+
+class AdjustmentRegistry {
+  private items = new Map<AdjustmentConfig['type'], AdjustmentDefinition>();
+
+  register(def: AdjustmentDefinition): void {
+    this.items.set(def.type, def);
+  }
+
+  get(type: AdjustmentConfig['type']): AdjustmentDefinition | undefined {
+    return this.items.get(type);
+  }
+
+  list(): AdjustmentDefinition[] {
+    return Array.from(this.items.values()).sort((a, b) => a.order - b.order);
+  }
+}
+
+class FilterRegistry {
+  private items = new Map<SmartFilterKind, FilterDefinition>();
+
+  register(def: FilterDefinition): void {
+    this.items.set(def.kind, def);
+  }
+
+  get(kind: SmartFilterKind): FilterDefinition | undefined {
+    return this.items.get(kind);
+  }
+
+  list(): FilterDefinition[] {
+    return Array.from(this.items.values()).sort((a, b) => a.order - b.order);
+  }
+}
+
+class PanelRegistry {
+  private items = new Map<InspectorTabId, InspectorPanelDefinition>();
+
+  register(def: InspectorPanelDefinition): void {
+    this.items.set(def.id, def);
+  }
+
+  get(id: InspectorTabId): InspectorPanelDefinition | undefined {
+    return this.items.get(id);
+  }
+
+  list(mode: WorkspaceMode = 'pro'): InspectorPanelDefinition[] {
+    return Array.from(this.items.values())
+      .filter((p) => mode === 'pro' || !p.proOnly)
+      .sort((a, b) => a.order - b.order);
+  }
+}
+
+export const toolRegistry = new ToolRegistry();
+export const commandRegistry = new CommandRegistry();
+export const adjustmentRegistry = new AdjustmentRegistry();
+export const filterRegistry = new FilterRegistry();
+export const panelRegistry = new PanelRegistry();
+
+let defaultsRegistered = false;
+
+export function registerPhase1Defaults(): void {
+  if (defaultsRegistered) return;
+  defaultsRegistered = true;
+
+  // --- Built-in Phase 1 Tools ---
+  const builtinTools: ToolDefinition[] = [
+    {
+      id: 'move',
+      label: 'Move',
+      proLabel: 'Move Tool',
+      tooltip: 'Drag & position the selected layer (V)',
+      shortcut: 'V',
+      group: 'transform',
+      icon: 'move',
+      cursor: 'move',
+      order: 10,
+    },
+    {
+      id: 'crop',
+      label: 'Crop & Tilt',
+      proLabel: 'Crop & Straighten',
+      tooltip: 'Trim your canvas or straighten a tilted photo (C)',
+      shortcut: 'C',
+      group: 'transform',
+      icon: 'crop',
+      cursor: 'crosshair',
+      order: 20,
+    },
+    {
+      id: 'perspective',
+      label: '3D Tilt',
+      proLabel: 'Perspective Warp',
+      tooltip: 'Drag 4 corners to bend a photo in 3D perspective',
+      group: 'transform',
+      icon: 'perspective',
+      cursor: 'crosshair',
+      order: 30,
+    },
+    {
+      id: 'mask-paint',
+      label: 'Hide Brush',
+      proLabel: 'Mask Brush',
+      tooltip: 'Paint softly to hide or bring back parts of a layer (B)',
+      shortcut: 'B',
+      group: 'paint',
+      icon: 'mask-paint',
+      cursor: 'crosshair',
+      order: 40,
+    },
+    {
+      id: 'sel-rect',
+      label: 'Box Cutout',
+      proLabel: 'Rectangular Marquee',
+      tooltip: 'Select a rectangular area (M)',
+      shortcut: 'M',
+      group: 'select',
+      icon: 'sel-rect',
+      cursor: 'crosshair',
+      order: 50,
+    },
+    {
+      id: 'sel-ellipse',
+      label: 'Oval Cutout',
+      proLabel: 'Elliptical Marquee',
+      tooltip: 'Select a circle or oval area (E)',
+      shortcut: 'E',
+      group: 'select',
+      icon: 'sel-ellipse',
+      cursor: 'crosshair',
+      order: 60,
+    },
+    {
+      id: 'sel-lasso',
+      label: 'Free Lasso',
+      proLabel: 'Lasso Tool',
+      tooltip: 'Draw freely around anything to select it (L)',
+      shortcut: 'L',
+      group: 'select',
+      icon: 'sel-lasso',
+      cursor: 'crosshair',
+      order: 70,
+    },
+    {
+      id: 'sel-poly',
+      label: 'Shape Cutout',
+      proLabel: 'Polygonal Lasso',
+      tooltip: 'Click corners to trace a crisp straight-edge cutout',
+      group: 'select',
+      icon: 'sel-poly',
+      cursor: 'crosshair',
+      proOnly: true,
+      order: 80,
+    },
+    {
+      id: 'sel-pen',
+      label: 'Curve Pen',
+      proLabel: 'Bezier Path Cutout',
+      tooltip: 'Click points to trace smooth curved cutouts (P)',
+      shortcut: 'P',
+      group: 'select',
+      icon: 'sel-pen',
+      cursor: 'crosshair',
+      proOnly: true,
+      order: 90,
+    },
+    {
+      id: 'sel-wand',
+      label: 'Magic Wand',
+      proLabel: 'Magic Wand Selection',
+      tooltip: 'Click any color to pick matching areas instantly (W)',
+      shortcut: 'W',
+      group: 'select',
+      icon: 'sel-wand',
+      cursor: 'crosshair',
+      order: 100,
+    },
+    {
+      id: 'hand',
+      label: 'Pan Hand',
+      proLabel: 'Hand Tool',
+      tooltip: 'Drag to slide around a zoomed-in canvas (H or hold Space)',
+      shortcut: 'H',
+      group: 'navigate',
+      icon: 'hand',
+      cursor: 'grab',
+      proOnly: true,
+      order: 110,
+    },
+    {
+      id: 'zoom',
+      label: 'Zoom Glass',
+      proLabel: 'Zoom Tool',
+      tooltip: 'Click to zoom in, Alt+Click to zoom out (Z)',
+      shortcut: 'Z',
+      group: 'navigate',
+      icon: 'zoom',
+      cursor: 'zoom-in',
+      proOnly: true,
+      order: 120,
+    },
+  ];
+  builtinTools.forEach((t) => toolRegistry.register(t));
+
+  // --- Built-in Phase 1 Inspector Panels ---
+  panelRegistry.register({
+    id: 'layers',
+    label: 'Layers & Style',
+    shortLabel: 'Layers',
+    description: 'Stack photos, text, shapes, masks, and glow-ups',
+    order: 10,
+  });
+  panelRegistry.register({
+    id: 'cutout',
+    label: 'Cutout & Canvas',
+    shortLabel: 'Cutout',
+    description: 'Selection mode, feathering, wand tolerance, and canvas resize',
+    order: 20,
+  });
+  panelRegistry.register({
+    id: 'looks',
+    label: 'A/B/C Looks',
+    shortLabel: 'Looks',
+    description: 'Save up to 3 look snapshots and compare live with the curtain',
+    order: 30,
+  });
+
+  // --- Built-in Phase 1 Adjustment ---
+  adjustmentRegistry.register({
+    type: 'basic-glow',
+    label: 'Color Glow-Up',
+    proLabel: 'Brightness / Contrast / HSL',
+    description: 'Quick brightness, contrast, color pop, hue shift, and soft blur',
+    category: 'Color',
+    order: 10,
+    createDefault: () => ({
+      type: 'basic-glow',
+      brightness: 105,
+      contrast: 112,
+      saturation: 115,
+      hue: 0,
+      blur: 0,
+    }),
+  });
+
+  // --- Built-in Phase 1 Commands (for Cmd/Ctrl+K Command Palette) ---
+  const builtinCommands: CommandDefinition[] = [
+    {
+      id: 'doc.new',
+      label: 'New Canvas / Document Size',
+      subtitle: 'Pick Social, Print 300 DPI, 1080p, 4K UHD, or Match Photo',
+      category: 'Document',
+      keywords: ['new', 'document', 'canvas', 'size', 'preset', '4k', 'social', 'print', '300 dpi', 'instagram', 'youtube'],
+    },
+    {
+      id: 'doc.new-4k',
+      label: 'Create 4K Ultra HD Canvas (3840×2160)',
+      subtitle: 'Instant crisp 4K widescreen workspace',
+      category: 'Document',
+      keywords: ['4k', 'uhd', '3840', '2160', 'high res', 'new'],
+    },
+    {
+      id: 'doc.resize',
+      label: 'Resize Canvas / Image Size',
+      subtitle: 'Change canvas dimensions with anchor or scale all layers',
+      category: 'Document',
+      keywords: ['resize', 'canvas size', 'image size', 'dimensions', 'width', 'height', 'dpi'],
+    },
+    {
+      id: 'tool.crop',
+      label: 'Crop & Straighten Canvas',
+      subtitle: 'Trim edges or rotate to level a tilted horizon',
+      category: 'Document',
+      shortcut: 'C',
+      keywords: ['crop', 'trim', 'straighten', 'rotate', 'horizon', 'aspect'],
+    },
+    {
+      id: 'layer.add-text',
+      label: 'Add Text Layer',
+      subtitle: 'Drop in bold comic titles or captions',
+      category: 'Layers',
+      keywords: ['text', 'type', 'title', 'caption', 'font', 'add'],
+    },
+    {
+      id: 'layer.add-shape',
+      label: 'Add Sticker Shape Layer',
+      subtitle: 'Rect, circle, star, speech bubble, or piggy nose',
+      category: 'Layers',
+      keywords: ['shape', 'vector', 'sticker', 'star', 'circle', 'speech', 'pig'],
+    },
+    {
+      id: 'layer.add-adjustment',
+      label: 'Add Color Glow-Up Layer',
+      subtitle: 'Non-destructive brightness, contrast, color pop & hue',
+      category: 'Layers',
+      keywords: ['adjustment', 'color', 'brightness', 'contrast', 'saturation', 'hue', 'filter', 'glow'],
+    },
+    {
+      id: 'layer.add-fill',
+      label: 'Add Pattern / Gradient Fill Layer',
+      subtitle: 'Polka dots, stripes, solid color, or smooth gradient',
+      category: 'Layers',
+      keywords: ['pattern', 'fill', 'gradient', 'polka', 'stripes', 'background'],
+    },
+    {
+      id: 'layer.add-raster',
+      label: 'Add Blank Paint Layer',
+      subtitle: 'Empty sparse 256×256 tiled layer for brushing',
+      category: 'Layers',
+      keywords: ['raster', 'paint', 'blank', 'empty', 'tile', 'layer'],
+    },
+    {
+      id: 'layer.flatten',
+      label: 'Merge All Layers (Flatten)',
+      subtitle: 'Combine all visible layers into one crisp photo layer',
+      category: 'Layers',
+      keywords: ['flatten', 'merge', 'combine', 'collapse'],
+    },
+    {
+      id: 'selection.subject',
+      label: 'Magic Cutout (AI Select Subject)',
+      subtitle: 'Automatically find and select the main subject on-device',
+      category: 'Cutout & Mask',
+      keywords: ['ai', 'subject', 'cutout', 'background', 'remove', 'magic', 'auto'],
+    },
+    {
+      id: 'selection.all',
+      label: 'Select Everything (Select All)',
+      subtitle: 'Select the whole canvas',
+      category: 'Cutout & Mask',
+      shortcut: '⌘A',
+      keywords: ['select all', 'all', 'cutout'],
+    },
+    {
+      id: 'selection.clear',
+      label: 'Clear Cutout (Deselect)',
+      subtitle: 'Remove active marching ants selection',
+      category: 'Cutout & Mask',
+      shortcut: '⌘D',
+      keywords: ['deselect', 'clear', 'none', 'selection'],
+    },
+    {
+      id: 'selection.invert',
+      label: 'Flip Cutout (Invert Selection)',
+      subtitle: 'Swap what is selected vs unselected',
+      category: 'Cutout & Mask',
+      keywords: ['invert', 'flip', 'reverse', 'selection'],
+    },
+    {
+      id: 'mask.from-selection',
+      label: 'Turn Cutout Into Hide/Reveal Mask',
+      subtitle: 'Non-destructively mask the active layer using your selection',
+      category: 'Cutout & Mask',
+      keywords: ['mask', 'layer mask', 'hide', 'reveal', 'cutout'],
+    },
+    {
+      id: 'view.mode-toggle',
+      label: 'Switch Simple / Pro Workspace',
+      subtitle: 'Toggle between cozy Simple tools and full Pro controls',
+      category: 'View',
+      keywords: ['simple', 'pro', 'mode', 'workspace', 'advanced', 'beginner'],
+    },
+    {
+      id: 'view.fullscreen',
+      label: 'Toggle Fullscreen Focus Mode',
+      subtitle: 'Expand Studio to fill the whole screen (Esc to exit)',
+      category: 'View',
+      shortcut: 'F',
+      keywords: ['fullscreen', 'focus', 'zen', 'maximize', 'expand'],
+    },
+    {
+      id: 'view.split-before-after',
+      label: 'Toggle Live Split Before / After Curtain',
+      subtitle: 'Drag the curtain to compare your edits vs original or Look A/B/C',
+      category: 'View',
+      shortcut: '\\',
+      keywords: ['before', 'after', 'split', 'compare', 'curtain', 'original'],
+    },
+    {
+      id: 'view.fit',
+      label: 'Fit Canvas to Screen',
+      subtitle: 'Center and zoom so the full document fits neatly',
+      category: 'View',
+      shortcut: '0',
+      keywords: ['fit', 'zoom', 'reset', 'center', 'screen'],
+    },
+    {
+      id: 'view.zoom-100',
+      label: 'Zoom to 100% Actual Pixels',
+      subtitle: '1:1 pixel preview',
+      category: 'View',
+      shortcut: '1',
+      keywords: ['100', 'actual pixels', 'zoom'],
+    },
+    {
+      id: 'view.zoom-pixel-grid',
+      label: 'Zoom to 800% (Pixel Grid View)',
+      subtitle: 'Inspect exact individual pixels with automatic pixel grid',
+      category: 'View',
+      keywords: ['800', 'pixel grid', 'zoom', 'pixels', 'closeup'],
+    },
+    {
+      id: 'view.grid',
+      label: 'Toggle Alignment Grid',
+      subtitle: 'Show or hide helper guide grid lines',
+      category: 'View',
+      keywords: ['grid', 'guides', 'align'],
+    },
+    {
+      id: 'looks.save-a',
+      label: 'Save Look Snapshot A',
+      subtitle: 'Bookmark current layer stack to compare later',
+      category: 'Looks',
+      keywords: ['snapshot', 'look', 'a', 'save', 'compare'],
+    },
+    {
+      id: 'looks.save-b',
+      label: 'Save Look Snapshot B',
+      subtitle: 'Bookmark a second creative variation',
+      category: 'Looks',
+      keywords: ['snapshot', 'look', 'b', 'save', 'compare'],
+    },
+    {
+      id: 'looks.save-c',
+      label: 'Save Look Snapshot C',
+      subtitle: 'Bookmark a third creative variation',
+      category: 'Looks',
+      keywords: ['snapshot', 'look', 'c', 'save', 'compare'],
+    },
+    {
+      id: 'history.undo',
+      label: 'Undo Last Step',
+      category: 'Document',
+      shortcut: '⌘Z',
+      keywords: ['undo', 'back', 'revert'],
+    },
+    {
+      id: 'history.redo',
+      label: 'Redo Step',
+      category: 'Document',
+      shortcut: '⇧⌘Z',
+      keywords: ['redo', 'forward'],
+    },
+    {
+      id: 'export.png',
+      label: 'Export PNG (Lossless + Transparent)',
+      category: 'Export',
+      keywords: ['export', 'save', 'download', 'png'],
+    },
+    {
+      id: 'export.jpeg',
+      label: 'Export JPG (Small Photo File)',
+      category: 'Export',
+      keywords: ['export', 'save', 'download', 'jpg', 'jpeg'],
+    },
+    {
+      id: 'export.webp',
+      label: 'Export WebP (Modern Web)',
+      category: 'Export',
+      keywords: ['export', 'save', 'download', 'webp'],
+    },
+    {
+      id: 'export.psd',
+      label: 'Export Layered Photoshop PSD',
+      subtitle: 'Keeps every layer, opacity, visibility, and blend style',
+      category: 'Export',
+      keywords: ['export', 'psd', 'photoshop', 'layers'],
+    },
+    {
+      id: 'export.tiff',
+      label: 'Export Print TIFF',
+      category: 'Export',
+      keywords: ['export', 'tiff', 'tif', 'print'],
+    },
+    {
+      id: 'export.pdf',
+      label: 'Export PDF Page',
+      category: 'Export',
+      keywords: ['export', 'pdf', 'print', 'document'],
+    },
+    {
+      id: 'project.save',
+      label: 'Save Editable Project (.pigture.json)',
+      category: 'Export',
+      keywords: ['save', 'project', 'json', 'backup'],
+    },
+  ];
+  builtinCommands.forEach((c) => commandRegistry.register(c));
+}
+
+registerPhase1Defaults();

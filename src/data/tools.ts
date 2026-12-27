@@ -85,37 +85,38 @@ export const TOOLS: ToolMeta[] = [
     comicTip:
       'Oink! Think of layers like clear plastic sheets stacked together — move, hide, or tweak anything without ever messing up your original photo!',
     quickAnswer:
-      'PigTure Studio is a free, Photoshop-style photo editor that runs 100% privately inside your web browser — no account, no downloads, and zero server uploads. Stack photos, color tweaks, shapes, text, and pattern backgrounds on separate layers, blend them with 16 lighting styles, cut out shapes or subjects with Magic Wand, Lasso, or Curve Pen, tilt any layer with 4-corner warp, and save as PNG, JPG, WebP, PDF, TIFF, layered Photoshop PSD, or a reusable .pigture.json project.',
+      'PigTure Studio is a free, Photoshop-style photo editor that runs 100% privately inside your web browser — no account, no downloads, and zero server uploads. Create custom canvases up to 4K Ultra HD (3840×2160) or 300 DPI print presets, stack photos, color glow-ups, shapes, text, and pattern fills on separate layers with hardware-accelerated WebGL2 rendering, zoom smoothly from 10% to 3200% with an automatic pixel grid, compare edits with a live Split Before/After curtain and A/B/C Look Snapshots, scrub through your visual undo timeline with automatic crash recovery, press Cmd/Ctrl+K to search any tool in plain English, and save as PNG, JPG, WebP, PDF, TIFF, layered Photoshop PSD, or a reusable .pigture.json project.',
     howToSteps: [
       {
-        name: 'Drop in your pic (or try the sample)',
-        text: 'Start with the built-in sample or click Add Photo Layer to drop in as many full-quality pictures as you want.',
+        name: 'Pick your canvas size or drop in a pic',
+        text: 'Start right away with the built-in sample, click New Canvas for Social, Print 300 DPI, 1080p, or 4K UHD (3840×2160), or click Add Photo to drop in full-quality pictures.',
       },
       {
-        name: 'Stack text, shapes, patterns & glow-ups',
-        text: 'Add Text, Shapes, Color Tweaks, or Pattern layers, change how transparent they are, try blend styles, or paint on a Hide/Reveal mask without touching the original photo.',
+        name: 'Stack text, shapes, masks & glow-ups',
+        text: 'Add Text, Shapes, Color Glow-Ups, or Pattern Fills, switch between cozy Simple mode and full Pro mode, or paint on a Hide/Reveal mask without touching your original photo.',
       },
       {
-        name: 'Cut out or tilt any part',
-        text: 'Pick Rectangle, Circle, Lasso, Shape Cutout, Curve Pen, Magic Wand, or 1-click Select Subject to isolate parts of a pic — or drag 4 corner pins to tilt a photo into 3D.',
+        name: 'Cut out, crop, straighten, or compare live',
+        text: 'Press Cmd/Ctrl+K anytime to find tools fast, use Magic Cutout (AI), Magic Wand, Lasso, or Crop & Straighten, and drag the live Before/After curtain or A/B/C Look Snapshots.',
       },
       {
-        name: 'Save your finished pic or project',
-        text: 'Download a ready-to-share PNG, JPG, WebP, PDF, or TIFF, grab a real multi-layer Photoshop PSD, or save a .pigture.json project to keep editing later.',
+        name: 'Save your finished pic or layered project',
+        text: 'Download a crisp PNG, JPG, WebP, PDF, or TIFF, grab a real multi-layer Photoshop PSD, or save a .pigture.json project — with automatic browser crash recovery keeping your edits safe.',
       },
     ],
     specs: [
-      { label: 'Privacy', value: '100% private on your device (HTML5 Canvas & JavaScript — zero uploads)' },
-      { label: 'Layer Types', value: 'Photos (full-resolution preserved), Color Adjustments, Shapes, Text, Patterns & Fills' },
+      { label: 'Privacy & Engine', value: '100% private on your device (WebGL2 GPU + Canvas2D fallback, sparse 256×256 tiled layers, zero uploads)' },
+      { label: 'Canvas Sizes', value: 'Custom sizes up to 4K UHD (3840×2160+), Social (1:1, 4:5, 9:16), Print (300 DPI A4/Letter/4×6), Match Photo, plus Crop & Straighten' },
+      { label: 'Layer Types', value: 'Photos (full-resolution + mipmap proxies), Paint Layers, Folders, Color Glow-Ups, Shapes, Text, Patterns & Fills' },
       {
-        label: 'Blend Styles',
+        label: 'Pro UX & History',
         value:
-          '16 Blend Modes (Normal, Multiply, Screen, Overlay, Soft/Hard Light, Color Dodge/Burn, Darken, Lighten, Difference, Exclusion, Hue, Saturation, Color, Luminosity)',
+          'Simple & Pro workspace modes, Cmd/Ctrl+K Command Palette, 10%–3200% cursor zoom + 800% pixel grid, Split Before/After curtain, A/B/C Look Snapshots, Visual History Scrubber & IndexedDB crash recovery',
       },
       {
         label: 'Cutout & Mask Tools',
         value:
-          'Box, Circle, Freehand Lasso, Shape Cutout (Polygonal), Curve Pen (Bezier), Magic Wand, Select Subject, Paint-to-Hide Masks & Shape Clipping Masks',
+          'Box, Oval, Freehand Lasso, Shape Cutout, Curve Pen, Magic Wand, AI Magic Cutout (Select Subject), Paint-to-Hide Masks & Shape Clipping Masks',
       },
       { label: 'Save Formats', value: 'PNG, JPG, WebP, Layered PSD (ag-psd), TIFF, PDF, and .pigture.json project files' },
     ],

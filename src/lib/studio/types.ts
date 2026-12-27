@@ -1,0 +1,543 @@
+export const TILE_SIZE = 256;
+
+export type BlendMode27 =
+  | 'normal'
+  | 'dissolve'
+  | 'darken'
+  | 'multiply'
+  | 'color-burn'
+  | 'linear-burn'
+  | 'darker-color'
+  | 'lighten'
+  | 'screen'
+  | 'color-dodge'
+  | 'linear-dodge'
+  | 'lighter-color'
+  | 'overlay'
+  | 'soft-light'
+  | 'hard-light'
+  | 'vivid-light'
+  | 'linear-light'
+  | 'pin-light'
+  | 'hard-mix'
+  | 'difference'
+  | 'exclusion'
+  | 'subtract'
+  | 'divide'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+  | 'pass-through';
+
+export interface BlendModeMeta {
+  value: BlendMode27;
+  label: string;
+  plainHint: string;
+  group: 'Normal' | 'Darken' | 'Lighten' | 'Contrast' | 'Compare' | 'Color';
+  canvas2dOp?: GlobalCompositeOperation;
+  psdName: string;
+  proOnly?: boolean;
+}
+
+export const BLEND_MODE_META: BlendModeMeta[] = [
+  { value: 'normal', label: 'Normal', plainHint: 'Standard layer stacking', group: 'Normal', canvas2dOp: 'source-over', psdName: 'normal' },
+  { value: 'dissolve', label: 'Dissolve', plainHint: 'Grainy speckled fade', group: 'Normal', psdName: 'dissolve', proOnly: true },
+  { value: 'darken', label: 'Darken', plainHint: 'Keeps darker pixels', group: 'Darken', canvas2dOp: 'darken', psdName: 'darken' },
+  { value: 'multiply', label: 'Multiply', plainHint: 'Deepens shadows & ink', group: 'Darken', canvas2dOp: 'multiply', psdName: 'multiply' },
+  { value: 'color-burn', label: 'Color Burn', plainHint: 'Rich high-contrast darks', group: 'Darken', canvas2dOp: 'color-burn', psdName: 'color burn' },
+  { value: 'linear-burn', label: 'Linear Burn', plainHint: 'Strong even darkening', group: 'Darken', psdName: 'linear burn', proOnly: true },
+  { value: 'darker-color', label: 'Darker Color', plainHint: 'Picks darker pixel outright', group: 'Darken', psdName: 'darker color', proOnly: true },
+  { value: 'lighten', label: 'Lighten', plainHint: 'Keeps brighter pixels', group: 'Lighten', canvas2dOp: 'lighten', psdName: 'lighten' },
+  { value: 'screen', label: 'Screen', plainHint: 'Soft dreamy glow', group: 'Lighten', canvas2dOp: 'screen', psdName: 'screen' },
+  { value: 'color-dodge', label: 'Color Dodge', plainHint: 'Bright neon highlights', group: 'Lighten', canvas2dOp: 'color-dodge', psdName: 'color dodge' },
+  { value: 'linear-dodge', label: 'Linear Dodge (Add)', plainHint: 'Adds light directly', group: 'Lighten', canvas2dOp: 'lighter', psdName: 'linear dodge', proOnly: true },
+  { value: 'lighter-color', label: 'Lighter Color', plainHint: 'Picks brighter pixel outright', group: 'Lighten', psdName: 'lighter color', proOnly: true },
+  { value: 'overlay', label: 'Overlay', plainHint: 'Boosts punch & contrast', group: 'Contrast', canvas2dOp: 'overlay', psdName: 'overlay' },
+  { value: 'soft-light', label: 'Soft Light', plainHint: 'Gentle warm lighting', group: 'Contrast', canvas2dOp: 'soft-light', psdName: 'soft light' },
+  { value: 'hard-light', label: 'Hard Light', plainHint: 'Bold dramatic spotlight', group: 'Contrast', canvas2dOp: 'hard-light', psdName: 'hard light' },
+  { value: 'vivid-light', label: 'Vivid Light', plainHint: 'Intense burn & dodge mix', group: 'Contrast', psdName: 'vivid light', proOnly: true },
+  { value: 'linear-light', label: 'Linear Light', plainHint: 'Punchy linear contrast', group: 'Contrast', psdName: 'linear light', proOnly: true },
+  { value: 'pin-light', label: 'Pin Light', plainHint: 'Stylized midtone swap', group: 'Contrast', psdName: 'pin light', proOnly: true },
+  { value: 'hard-mix', label: 'Hard Mix', plainHint: 'Posterized comic colors', group: 'Contrast', psdName: 'hard mix', proOnly: true },
+  { value: 'difference', label: 'Difference', plainHint: 'Inverts overlapping colors', group: 'Compare', canvas2dOp: 'difference', psdName: 'difference' },
+  { value: 'exclusion', label: 'Exclusion', plainHint: 'Softer inverted contrast', group: 'Compare', canvas2dOp: 'exclusion', psdName: 'exclusion' },
+  { value: 'subtract', label: 'Subtract', plainHint: 'Subtracts layer brightness', group: 'Compare', psdName: 'subtract', proOnly: true },
+  { value: 'divide', label: 'Divide', plainHint: 'Brightens by color ratio', group: 'Compare', psdName: 'divide', proOnly: true },
+  { value: 'hue', label: 'Hue', plainHint: 'Swaps color tint only', group: 'Color', canvas2dOp: 'hue', psdName: 'hue' },
+  { value: 'saturation', label: 'Saturation', plainHint: 'Changes color richness only', group: 'Color', canvas2dOp: 'saturation', psdName: 'saturation' },
+  { value: 'color', label: 'Color', plainHint: 'Tints photo keeping shading', group: 'Color', canvas2dOp: 'color', psdName: 'color' },
+  { value: 'luminosity', label: 'Luminosity', plainHint: 'Applies brightness only', group: 'Color', canvas2dOp: 'luminosity', psdName: 'luminosity' },
+];
+
+export interface BlendIfRange {
+  blackMin: number; // 0..255
+  blackMax: number; // 0..255
+  whiteMin: number; // 0..255
+  whiteMax: number; // 0..255
+}
+
+export interface BlendIfConfig {
+  channel: 'gray' | 'r' | 'g' | 'b';
+  thisLayer: BlendIfRange;
+  underlying: BlendIfRange;
+}
+
+export interface LayerLockFlags {
+  transparent: boolean;
+  pixels: boolean;
+  position: boolean;
+  all: boolean;
+}
+
+export interface GradientStop {
+  offset: number; // 0..1
+  color: string;
+  opacity?: number; // 0..1
+}
+
+export interface VectorPathAnchor {
+  x: number;
+  y: number;
+  inX?: number;
+  inY?: number;
+  outX?: number;
+  outY?: number;
+}
+
+export interface VectorPathData {
+  closed: boolean;
+  anchors: VectorPathAnchor[];
+  svgPath?: string;
+}
+
+export type VectorMaskPreset = 'none' | 'circle' | 'rounded' | 'star' | 'pig';
+
+export interface LayerTransform {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number; // degrees
+  skewX: number;    // degrees / percent
+  skewY: number;    // degrees / percent
+  pivotX: number;   // 0..1 normalized
+  pivotY: number;   // 0..1 normalized
+  flipH: boolean;
+  flipV: boolean;
+  warpMode: 'none' | 'perspective' | 'mesh-3x3' | 'mesh-4x4';
+  warpPoints?: Array<{ x: number; y: number }>;
+}
+
+export interface LayerMaskConfig {
+  enabled: boolean;
+  linked: boolean;
+  inverted: boolean;
+  density: number;      // 0..100
+  featherPx: number;    // 0..64
+  tileLayerId?: string; // points into TileStore (grayscale in R, full alpha in A)
+  vectorPreset?: VectorMaskPreset;
+  vectorPath?: VectorPathData;
+}
+
+export interface LayerStylesConfig {
+  enabled: boolean;
+  dropShadow?: { enabled: boolean; color: string; opacity: number; angle: number; distance: number; spread: number; blur: number; blendMode: BlendMode27 };
+  innerShadow?: { enabled: boolean; color: string; opacity: number; angle: number; distance: number; choke: number; blur: number; blendMode: BlendMode27 };
+  outerGlow?: { enabled: boolean; color: string; opacity: number; spread: number; blur: number; blendMode: BlendMode27 };
+  innerGlow?: { enabled: boolean; color: string; opacity: number; choke: number; blur: number; source: 'edge' | 'center'; blendMode: BlendMode27 };
+  stroke?: { enabled: boolean; color: string; opacity: number; size: number; position: 'inside' | 'center' | 'outside'; blendMode: BlendMode27 };
+  bevelEmboss?: { enabled: boolean; style: 'inner' | 'outer' | 'emboss'; depth: number; size: number; angle: number; highlightOpacity: number; shadowOpacity: number };
+  colorOverlay?: { enabled: boolean; color: string; opacity: number; blendMode: BlendMode27 };
+  gradientOverlay?: { enabled: boolean; stops: GradientStop[]; angle: number; type: 'linear' | 'radial'; opacity: number; blendMode: BlendMode27 };
+  patternOverlay?: { enabled: boolean; patternId: string; scale: number; opacity: number; blendMode: BlendMode27 };
+}
+
+export type SmartFilterKind =
+  | 'gaussian-blur'
+  | 'motion-blur'
+  | 'radial-blur'
+  | 'surface-blur'
+  | 'unsharp-mask'
+  | 'high-pass'
+  | 'denoise'
+  | 'grain'
+  | 'halftone'
+  | 'pixelate'
+  | 'oil-paint'
+  | 'emboss'
+  | 'chromatic-aberration'
+  | 'vignette'
+  | 'ripple'
+  | 'swirl'
+  | 'pinch-spherize';
+
+export interface SmartFilterNode {
+  id: string;
+  kind: SmartFilterKind;
+  enabled: boolean;
+  opacity: number;
+  blendMode: BlendMode27;
+  params: Record<string, number | string | boolean>;
+}
+
+/**
+ * Discriminated union of non-destructive Adjustment Layer payloads.
+ * Phase 1 ships `'basic-glow'` (brightness, contrast, saturation, hue, blur);
+ * Phase 3 registers the full 15-type GPU adjustment suite without schema breaking changes.
+ */
+export type AdjustmentConfig =
+  | {
+      type: 'basic-glow';
+      brightness: number; // 40..180 (100 neutral)
+      contrast: number;   // 40..200 (100 neutral)
+      saturation: number; // 0..220 (100 neutral)
+      hue: number;        // -180..180 (0 neutral)
+      blur: number;       // 0..12
+    }
+  | {
+      type:
+        | 'levels'
+        | 'curves'
+        | 'exposure'
+        | 'brightness-contrast'
+        | 'vibrance'
+        | 'hue-saturation'
+        | 'color-balance'
+        | 'black-white'
+        | 'photo-filter'
+        | 'channel-mixer'
+        | 'gradient-map'
+        | 'selective-color'
+        | 'posterize'
+        | 'threshold'
+        | 'invert'
+        | 'lut-3d';
+      params: Record<string, number | string | boolean | number[] | GradientStop[]>;
+    };
+
+export interface VectorShapePayload {
+  shapeType: 'rect' | 'circle' | 'star' | 'speech' | 'pig' | 'polygon' | 'line' | 'arrow' | 'path';
+  width: number;
+  height: number;
+  fillColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  cornerRadius?: number;
+  sides?: number;
+  dashArray?: number[];
+  path?: VectorPathData;
+}
+
+export interface TextLayerPayload {
+  text: string;
+  fontSize: number;
+  fontFamily: string;
+  fontWeight?: number;
+  fontStyle?: 'normal' | 'italic';
+  align?: 'left' | 'center' | 'right';
+  lineHeight?: number;
+  letterSpacing?: number;
+  fillColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  warpStyle?: 'none' | 'arc' | 'flag' | 'bulge' | 'wave';
+  warpBend?: number;
+}
+
+export interface FillLayerPayload {
+  fillType: 'solid' | 'polka' | 'stripes' | 'gradient' | 'radial-gradient' | 'pattern';
+  color1: string;
+  color2: string;
+  angle?: number;
+  scale?: number;
+  stops?: GradientStop[];
+}
+
+export type LayerKind = 'image' | 'raster' | 'group' | 'adjustment' | 'vector' | 'text' | 'fill';
+
+export interface StudioLayerNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: LayerKind;
+  visible: boolean;
+  locks: LayerLockFlags;
+  colorTag?: 'none' | 'pink' | 'yellow' | 'green' | 'sky' | 'purple';
+  opacity: number;     // 0..100 (affects layer + styles)
+  fillOpacity: number; // 0..100 (affects layer body only)
+  blendMode: BlendMode27;
+  clippingMask: boolean;
+  blendIf?: BlendIfConfig;
+  transform: LayerTransform;
+  mask?: LayerMaskConfig;
+  styles: LayerStylesConfig;
+  smartFilters: SmartFilterNode[];
+
+  // Kind-specific payloads
+  imageAssetId?: string;
+  tileLayerId?: string;
+  collapsed?: boolean;
+  adjustment?: AdjustmentConfig;
+  vector?: VectorShapePayload;
+  text?: TextLayerPayload;
+  fill?: FillLayerPayload;
+}
+
+export interface StudioSnapshotSlot {
+  id: 'A' | 'B' | 'C';
+  label: string;
+  docStateJson: string;
+  thumbUrl: string;
+  createdAt: number;
+}
+
+export interface StudioDocument {
+  id: string;
+  schemaVersion: 2;
+  name: string;
+  width: number;
+  height: number;
+  dpi: number;
+  background: 'transparent' | 'white' | 'custom';
+  backgroundColor: string;
+  rootOrder: string[];
+  layersById: Record<string, StudioLayerNode>;
+  childOrderByGroup: Record<string, string[]>;
+  guides: Array<{ id: string; axis: 'h' | 'v'; position: number }>;
+  seamlessWrap: { enabled: boolean; previewMode: 'grid' | 'half-drop' | 'half-brick' };
+  colorProofing: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
+  safeZoneOverlay: 'none' | 'reels-9x16' | 'ig-4x5' | 'ig-1x1' | 'yt-16x9' | 'print-bleed';
+  snapshots: StudioSnapshotSlot[];
+}
+
+export type WorkspaceMode = 'simple' | 'pro';
+
+export type BuiltinToolId =
+  | 'move'
+  | 'crop'
+  | 'perspective'
+  | 'mask-paint'
+  | 'sel-rect'
+  | 'sel-ellipse'
+  | 'sel-lasso'
+  | 'sel-poly'
+  | 'sel-pen'
+  | 'sel-wand'
+  | 'hand'
+  | 'zoom';
+
+export type ToolId = BuiltinToolId | (string & {});
+
+export type InspectorTabId = 'layers' | 'cutout' | 'looks' | (string & {});
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CropStraightenDraft {
+  active: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angleDeg: number; // -45..45 straighten rotation
+  aspectLock: 'free' | '1:1' | '4:5' | '16:9' | '9:16' | '4:3';
+}
+
+export type CanvasAnchor =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'center'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right';
+
+export interface DocumentPreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: 'social' | 'video' | 'print' | 'classic';
+  width: number;
+  height: number;
+  dpi: number;
+  background: 'transparent' | 'white' | 'custom';
+  backgroundColor: string;
+  badge?: string;
+}
+
+export const DOCUMENT_PRESETS: DocumentPreset[] = [
+  {
+    id: 'comic-classic',
+    name: 'Classic PigTure Canvas',
+    subtitle: 'Fast & snappy for quick edits',
+    category: 'classic',
+    width: 900,
+    height: 600,
+    dpi: 72,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: 'Quick',
+  },
+  {
+    id: 'ig-square',
+    name: 'Instagram Square (1:1)',
+    subtitle: '1080 × 1080 px • Social Post',
+    category: 'social',
+    width: 1080,
+    height: 1080,
+    dpi: 72,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: 'Social',
+  },
+  {
+    id: 'ig-portrait',
+    name: 'Instagram Portrait (4:5)',
+    subtitle: '1080 × 1350 px • Best Feed Reach',
+    category: 'social',
+    width: 1080,
+    height: 1350,
+    dpi: 72,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+  },
+  {
+    id: 'reels-tiktok',
+    name: 'Reels / TikTok / Story (9:16)',
+    subtitle: '1080 × 1920 px • Vertical Video Cover',
+    category: 'social',
+    width: 1080,
+    height: 1920,
+    dpi: 72,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: '9:16',
+  },
+  {
+    id: 'hd-1080p',
+    name: 'Full HD 1080p (YouTube)',
+    subtitle: '1920 × 1080 px • Widescreen',
+    category: 'video',
+    width: 1920,
+    height: 1080,
+    dpi: 72,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: '1080p',
+  },
+  {
+    id: 'uhd-4k',
+    name: '4K Ultra HD Pro Canvas',
+    subtitle: '3840 × 2160 px • Crisp 4K Master',
+    category: 'video',
+    width: 3840,
+    height: 2160,
+    dpi: 72,
+    background: 'transparent',
+    backgroundColor: '#FFFFFF',
+    badge: '4K UHD',
+  },
+  {
+    id: 'print-4x6',
+    name: '4×6 Photo Print (300 DPI)',
+    subtitle: '1800 × 1200 px • Print-Ready',
+    category: 'print',
+    width: 1800,
+    height: 1200,
+    dpi: 300,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: '300 DPI',
+  },
+  {
+    id: 'print-a4',
+    name: 'A4 Poster / Flyer (300 DPI)',
+    subtitle: '2480 × 3508 px • International Print',
+    category: 'print',
+    width: 2480,
+    height: 3508,
+    dpi: 300,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: '300 DPI',
+  },
+  {
+    id: 'print-letter',
+    name: 'US Letter (8.5×11" • 300 DPI)',
+    subtitle: '2550 × 3300 px • Standard Print',
+    category: 'print',
+    width: 2550,
+    height: 3300,
+    dpi: 300,
+    background: 'white',
+    backgroundColor: '#FFFFFF',
+    badge: '300 DPI',
+  },
+];
+
+export function createDefaultLocks(): LayerLockFlags {
+  return { transparent: false, pixels: false, position: false, all: false };
+}
+
+export function createDefaultTransform(x: number, y: number, scale = 1): LayerTransform {
+  return {
+    x,
+    y,
+    scaleX: scale,
+    scaleY: scale,
+    rotation: 0,
+    skewX: 0,
+    skewY: 0,
+    pivotX: 0.5,
+    pivotY: 0.5,
+    flipH: false,
+    flipV: false,
+    warpMode: 'none',
+    warpPoints: [
+      { x: 0.08, y: 0.08 },
+      { x: 0.92, y: 0.08 },
+      { x: 0.92, y: 0.92 },
+      { x: 0.08, y: 0.92 },
+    ],
+  };
+}
+
+export function createDefaultStyles(): LayerStylesConfig {
+  return { enabled: false };
+}
+
+export function isLayerLocked(layer: StudioLayerNode): boolean {
+  return layer.locks.all || layer.locks.pixels || layer.locks.position;
+}
+
+export function makeStudioId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Returns flattened bottom-to-top render order of layers, respecting nested groups.
+ */
+export function flattenLayerIdsBottomToTop(doc: StudioDocument): string[] {
+  const result: string[] = [];
+  const visit = (ids: string[]) => {
+    for (const id of ids) {
+      const node = doc.layersById[id];
+      if (!node) continue;
+      if (node.kind === 'group') {
+        const children = doc.childOrderByGroup[id] ?? [];
+        visit(children);
+      } else {
+        result.push(id);
+      }
+    }
+  };
+  visit(doc.rootOrder);
+  return result;
+}
