@@ -1,18 +1,25 @@
 import React from 'react';
 import {
+  Blend,
   Brush,
   Circle,
   Crop,
+  Droplets,
+  Eraser,
   Grid,
   Hand,
   Lasso,
   Magnet,
   Maximize2,
   Move,
+  PaintBucket,
   Paintbrush,
   PenTool,
+  Pipette,
   Sparkles,
   Square,
+  Stamp,
+  Sun,
   Type,
   Wand2,
   Waves,
@@ -41,6 +48,22 @@ function renderToolIcon(icon: ToolDefinition['icon']): React.ReactNode {
     case 'mask-paint':
     case 'brush':
       return <Paintbrush className="h-4 w-4 shrink-0" />;
+    case 'eraser':
+      return <Eraser className="h-4 w-4 shrink-0" />;
+    case 'clone':
+      return <Stamp className="h-4 w-4 shrink-0" />;
+    case 'heal':
+      return <Wand2 className="h-4 w-4 shrink-0" />;
+    case 'dodge':
+      return <Sun className="h-4 w-4 shrink-0" />;
+    case 'smudge':
+      return <Droplets className="h-4 w-4 shrink-0" />;
+    case 'bucket':
+      return <PaintBucket className="h-4 w-4 shrink-0" />;
+    case 'gradient':
+      return <Blend className="h-4 w-4 shrink-0" />;
+    case 'eyedropper':
+      return <Pipette className="h-4 w-4 shrink-0" />;
     case 'sel-rect':
       return <Square className="h-4 w-4 shrink-0" />;
     case 'sel-ellipse':

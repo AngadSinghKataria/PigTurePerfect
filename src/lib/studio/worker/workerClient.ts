@@ -19,6 +19,9 @@ import {
   type WorkerTaskResult,
 } from './protocol';
 import { executeWorkerTask } from './taskRunner';
+import { registerPhase5WorkerHandlers } from '../brush/retouchTools';
+
+registerPhase5WorkerHandlers();
 
 export class WorkerCancelledError extends Error {
   public readonly cancelled = true;
@@ -382,6 +385,120 @@ export class StudioWorkerClient {
           ? new Uint8ClampedArray(res.result.decontaminatedBuffer)
           : undefined,
       },
+      durationMs: res.durationMs,
+      viaWorker: res.viaWorker,
+    };
+  }
+
+  // --- Phase 5: Content-Aware Magic Fill & Seamless Tile Seam Analysis / Auto-Fix ---
+
+  public async runContentAwareFill(
+    src: RawBitmap,
+    mask: SelectionMask,
+    method: 'telea' | 'patch' = 'telea',
+    channel = 'content-aware-fill'
+  ): Promise<{ bitmap: RawBitmap; durationMs: number; viaWorker: boolean }> {
+    const res = await this.runTask(
+      {
+        type: method === 'patch' ? 'inpaint-patch' : 'inpaint-telea',
+        width: src.width,
+        height: src.height,
+        srcBuffer: cloneToTransferableBuffer(src.data),
+        maskBuffer: cloneToTransferableBuffer(mask.data),
+        params: method === 'patch' ? { patchRadius: 4 } : { radius: 6 },
+      },
+      { channel }
+    );
+    if (res.result.kind !== 'generic' || !res.result.buffer) {
+      throw new Error('Unexpected worker response for content-aware fill');
+    }
+    return {
+      bitmap: {
+        width: src.width,
+        height: src.height,
+        data: new Uint8ClampedArray(res.result.buffer),
+      },
+      durationMs: res.durationMs,
+      viaWorker: res.viaWorker,
+    };
+  }
+
+  public async runAnalyzeSeam(
+    src: RawBitmap,
+    channel = 'analyze-seam'
+  ): Promise<{
+    score: number;
+    horizontalScore: number;
+    verticalScore: number;
+    heatmap: RawBitmap;
+    durationMs: number;
+    viaWorker: boolean;
+  }> {
+    const res = await this.runTask(
+      {
+        type: 'analyze-seam',
+        width: src.width,
+        height: src.height,
+        srcBuffer: cloneToTransferableBuffer(src.data),
+      },
+      { channel }
+    );
+    if (res.result.kind !== 'generic' || !res.result.buffer) {
+      throw new Error('Unexpected worker response for analyze-seam');
+    }
+    const meta = res.result.meta ?? {};
+    return {
+      score: Number(meta.score ?? 100),
+      horizontalScore: Number(meta.horizontalScore ?? 100),
+      verticalScore: Number(meta.verticalScore ?? 100),
+      heatmap: {
+        width: src.width,
+        height: src.height,
+        data: new Uint8ClampedArray(res.result.buffer),
+      },
+      durationMs: res.durationMs,
+      viaWorker: res.viaWorker,
+    };
+  }
+
+  public async runAutoFixSeam(
+    src: RawBitmap,
+    options: { overlapPercent?: number; lightingStrength?: number } = {},
+    channel = 'auto-fix-seam'
+  ): Promise<{
+    bitmap: RawBitmap;
+    score: number;
+    horizontalScore: number;
+    verticalScore: number;
+    durationMs: number;
+    viaWorker: boolean;
+  }> {
+    const res = await this.runTask(
+      {
+        type: 'auto-fix-seam',
+        width: src.width,
+        height: src.height,
+        srcBuffer: cloneToTransferableBuffer(src.data),
+        params: {
+          overlapPercent: options.overlapPercent ?? 18,
+          lightingStrength: options.lightingStrength ?? 0.85,
+        },
+      },
+      { channel }
+    );
+    if (res.result.kind !== 'generic' || !res.result.buffer) {
+      throw new Error('Unexpected worker response for auto-fix-seam');
+    }
+    const meta = res.result.meta ?? {};
+    return {
+      bitmap: {
+        width: src.width,
+        height: src.height,
+        data: new Uint8ClampedArray(res.result.buffer),
+      },
+      score: Number(meta.score ?? 100),
+      horizontalScore: Number(meta.horizontalScore ?? 100),
+      verticalScore: Number(meta.verticalScore ?? 100),
       durationMs: res.durationMs,
       viaWorker: res.viaWorker,
     };

@@ -10,6 +10,7 @@ import { NewDocumentModal, ResizeCanvasModal } from './io/NewDocumentModal';
 import { BlendIfModal } from './layers/BlendIfModal';
 import { LeftToolDock } from './LeftToolDock';
 import { RightInspectorDock } from './RightInspectorDock';
+import { GradientEditorModal } from './brush/GradientEditorModal';
 import { ColorRangeModal } from './selection/ColorRangeModal';
 import { RefineEdgeModal } from './selection/RefineEdgeModal';
 import { SelectionOptionsBar } from './selection/SelectionOptionsBar';
@@ -49,6 +50,8 @@ export const StudioWorkspace: React.FC = () => {
           engine.setLiquifyModalOpen(false);
         } else if (s.blendIfModalLayerId) {
           engine.openBlendIfModal(null);
+        } else if (s.gradientModalOpen) {
+          engine.setGradientModalOpen(false);
         } else if (s.refineEdgeModalOpen) {
           engine.setRefineEdgeModalOpen(false);
         } else if (s.colorRangeModalOpen) {
@@ -84,8 +87,10 @@ export const StudioWorkspace: React.FC = () => {
         const s = engine.getSnapshot();
         if (s.activeTool === 'sel-quick') {
           engine.setQuickBrushSize(s.quickBrushSize + delta);
-        } else {
+        } else if (s.activeTool === 'mask-paint') {
           engine.setMaskBrushSize(s.maskBrushSize + delta);
+        } else {
+          engine.updateBrushSettings({ size: s.brush.size + delta });
         }
       },
       setSpacePanning: (active) => engine.setSpacePanning(active),
@@ -131,6 +136,7 @@ export const StudioWorkspace: React.FC = () => {
       <NewDocumentModal engine={engine} snap={snap} />
       <ResizeCanvasModal engine={engine} snap={snap} />
       <BlendIfModal engine={engine} snap={snap} />
+      <GradientEditorModal engine={engine} snap={snap} />
       <ColorRangeModal engine={engine} snap={snap} />
       <RefineEdgeModal engine={engine} snap={snap} />
       <LiquifyModal engine={engine} snap={snap} />

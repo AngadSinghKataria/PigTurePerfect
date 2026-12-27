@@ -321,6 +321,66 @@ try {
   await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase2-layers-fx.png'), fullPage: false });
   saveShotCopy('studio-phase2-layers-fx.png');
 
+  // PigTure Studio Pro — Phase 3 E2E (15 GPU Adjustment Layers, Curves/Levels Histogram, 3D LUT & Smart Filter Gallery + Verified Screenshot)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.locator('[data-inspector-tab="adjust"]').click();
+  await page.locator('[data-adjustment-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(350);
+
+  // Verify all 15 Adjustment buttons & all 17 Smart Filter gallery cards exist
+  const adjBtnCount = await page.locator('[data-add-adj]').count();
+  if (adjBtnCount < 15) {
+    errors.push(`Studio Phase 3 expected 15 adjustment layer buttons, found ${adjBtnCount}`);
+  }
+  const filterCardCount = await page.locator('[data-add-smart-filter]').count();
+  if (filterCardCount < 17) {
+    errors.push(`Studio Phase 3 expected 17 Smart Filter gallery cards, found ${filterCardCount}`);
+  }
+
+  // Add Levels adjustment layer and verify live RGB Histogram renders
+  await page.locator('[data-add-adj="levels"]').click();
+  await page.locator('[data-live-histogram]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(150);
+
+  // Add Curves adjustment layer, verify interactive cubic spline editor + live histogram, and apply Comic Punch preset
+  await page.locator('[data-add-adj="curves"]').click();
+  await page.locator('[data-curves-editor]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-curve-preset="punchy"]').click();
+  await page.waitForTimeout(150);
+
+  // Attach Smart Filters (Vignette + Unsharp Mask) to the photo layer and verify stack renders
+  await page.locator('[data-add-smart-filter="vignette"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-add-smart-filter="unsharp-mask"]').click();
+  await page.locator('[data-smart-filter-stack]').waitFor({ state: 'visible', timeout: 5000 });
+  const attachedFilters = await page.locator('[data-smart-filter-row]').count();
+  if (attachedFilters !== 2) {
+    errors.push(`Studio Phase 3 expected 2 attached Smart Filters, found ${attachedFilters}`);
+  }
+  // Collapse the expanded filter row and scroll the Color & FX pane slightly so both Curves+RGB Histogram AND Smart Filter Gallery thumbnails are in frame!
+  await page.locator('[data-smart-filter-row]').nth(1).locator('button').nth(1).click();
+  await page.waitForTimeout(300);
+  await page.locator('[data-adjust-scroll-pane]').evaluate((el) => {
+    el.scrollTop = 105;
+  });
+  await page.waitForTimeout(200);
+
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  const studioP3Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (studioP3Overflow) {
+    errors.push('Desktop horizontal overflow on interactive /studio/ (Phase 3 Adjustments + Smart Filters)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase3-adjustments-filters.png'), fullPage: false });
+  saveShotCopy('studio-phase3-adjustments-filters.png');
+
   // PigTure Studio Pro — Phase 4 E2E (Transferable Worker, Selection Suite, Polyline Ants, Color Range & Refine Edge)
   await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
   await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
@@ -408,6 +468,77 @@ try {
   // Apply refined cutout as Layer Mask and verify modal closes cleanly
   await page.locator('[data-refine-edge-apply]').click();
   await page.locator('[data-refine-edge-modal]').waitFor({ state: 'hidden', timeout: 8000 });
+
+  // PigTure Studio Pro — Phase 5 E2E (Pro Brush, Symmetry, Gradient Modal, Live 3x3 Seamless Tile Wrap Painting & Auto Seam Repair)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // Select Gradient tool & verify GradientEditorModal opens and closes cleanly
+  await page.locator('[data-tool-id="gradient"]').click();
+  await page.locator('[data-open-gradient-editor]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-open-gradient-editor]').click();
+  await page.locator('[data-gradient-editor-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-gradient-editor-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // Select Paint Brush, verify all 8 built-in presets, enable Live Mandala Symmetry
+  await page.locator('[data-tool-id="brush"]').click();
+  await page.locator('[data-brush-inspector]').waitFor({ state: 'visible', timeout: 5000 });
+  const presetCount = await page.locator('[data-brush-preset]').count();
+  if (presetCount < 8) {
+    errors.push(`Phase 5 expected >=8 built-in brush presets, found ${presetCount}`);
+  }
+  await page.locator('[data-symmetry-mode="mandala"]').click();
+  await page.waitForTimeout(150);
+
+  // Scroll Studio workspace cleanly into viewport before painting
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 78;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(200);
+
+  // Open Wrap tab, turn ON Live 3x3 Seamless Tile Wrap Painting, and run 1-Click Auto Seam Repair in Worker
+  await page.locator('[data-inspector-tab="wrap"]').click();
+  await page.locator('[data-seamless-wrap-panel]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-seamless-wrap-toggle]').click();
+  await page.waitForTimeout(450);
+
+  await page.locator('[data-auto-seam-repair]').click();
+  await page.waitForFunction(
+    () => {
+      const txt = document.querySelector('[data-studio-seam-score]')?.textContent || '';
+      const num = parseInt(txt, 10);
+      return Number.isFinite(num) && num >= 75;
+    },
+    { timeout: 10000 }
+  );
+
+  // Paint a vibrant symmetrical wrap stroke right across the center tile & edge so 3x3 wrap + mandala symmetry shine!
+  const p5Canvas = page.locator('[data-studio-viewport] canvas').first();
+  const p5Box = await p5Canvas.boundingBox();
+  if (!p5Box || p5Box.width < 120) {
+    errors.push('Phase 5 Studio viewport canvas failed to render');
+  } else {
+    // Stroke inside center tile for Mandala Symmetry petals
+    await page.mouse.move(p5Box.x + p5Box.width * 0.44, p5Box.y + p5Box.height * 0.42);
+    await page.mouse.down();
+    await page.mouse.move(p5Box.x + p5Box.width * 0.56, p5Box.y + p5Box.height * 0.36, { steps: 10 });
+    await page.mouse.move(p5Box.x + p5Box.width * 0.62, p5Box.y + p5Box.height * 0.48, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+  }
+
+  const p5Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (p5Overflow) {
+    errors.push('Desktop horizontal overflow on /studio/ (Phase 5 Pro Brush + Symmetry + 3x3 Seamless Wrap)');
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'studio-phase5-brush-wrap.png'), fullPage: false });
+  saveShotCopy('studio-phase5-brush-wrap.png');
 
   // PigTure Studio Pro — Phase 7 E2E (Free Transform Gizmo, 60fps GPU Perspective & 3×3/4×4 Mesh Warp, GPU Liquify Modal)
   await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
@@ -1156,6 +1287,18 @@ try {
       errors.push(`Studio (${vpLabel}) Pro+Split mode horizontal overflow: ${proCheck.scrollW} > ${proCheck.innerW}`);
     }
 
+    // Phase 3: Verify Color & FX tab (Adjustments + Smart Filter Gallery) has zero overflow on tablet/mobile
+    await vpPage.locator('[data-inspector-tab="adjust"]').click();
+    await vpPage.locator('[data-add-adj="curves"]').click();
+    await vpPage.waitForTimeout(200);
+    const p3VpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (p3VpCheck.scrollW > p3VpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 3 Color & FX tab horizontal overflow: ${p3VpCheck.scrollW} > ${p3VpCheck.innerW}`);
+    }
+
     // Phase 4: Verify SelectionOptionsBar + upgraded Cutout tab have zero overflow on tablet/mobile
     await vpPage.locator('[data-tool-id="sel-quick"]').click();
     await vpPage.locator('[data-inspector-tab="cutout"]').click();
@@ -1166,6 +1309,28 @@ try {
     }));
     if (selVpCheck.scrollW > selVpCheck.innerW + 1) {
       errors.push(`Studio (${vpLabel}) Phase 4 Selection+Cutout horizontal overflow: ${selVpCheck.scrollW} > ${selVpCheck.innerW}`);
+    }
+
+    // Phase 5: Verify Brush Inspector & Seamless Wrap panel have zero overflow on tablet/mobile
+    await vpPage.locator('[data-tool-id="brush"]').click();
+    await vpPage.waitForTimeout(180);
+    const brushVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (brushVpCheck.scrollW > brushVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 5 Brush Inspector horizontal overflow: ${brushVpCheck.scrollW} > ${brushVpCheck.innerW}`);
+    }
+
+    await vpPage.locator('[data-inspector-tab="wrap"]').click();
+    await vpPage.locator('[data-seamless-wrap-toggle]').click();
+    await vpPage.waitForTimeout(220);
+    const wrapVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (wrapVpCheck.scrollW > wrapVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 5 Seamless Wrap horizontal overflow: ${wrapVpCheck.scrollW} > ${wrapVpCheck.innerW}`);
     }
 
     // Phase 7: Verify Free Transform, 3×3 Mesh Warp, and Liquify Modal have zero overflow on tablet/mobile
@@ -1204,7 +1369,6 @@ try {
     await vpPage.keyboard.press('Escape');
     await vpPage.locator('[data-liquify-modal]').waitFor({ state: 'hidden', timeout: 5000 });
     await vpPage.locator('[data-tool-id="move"]').click();
-
     if (vp.width === 390) {
       await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
         const y = el.getBoundingClientRect().top + window.scrollY - 78;

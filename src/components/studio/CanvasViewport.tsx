@@ -50,7 +50,25 @@ type DragSession =
       origW: number;
       origH: number;
     }
-  | { type: 'split-curtain' };
+  | { type: 'split-curtain' }
+  | { type: 'brush-paint'; mode: 'paint' | 'erase' }
+  | {
+      type: 'retouch-stroke';
+      tool: 'clone-stamp' | 'spot-heal' | 'dodge-burn' | 'smudge-blur';
+    }
+  | { type: 'gradient-drag'; x0: number; y0: number; x1: number; y1: number }
+  | { type: 'eyedropper-drag' };
+
+const BRUSH_RING_TOOLS = new Set([
+  'brush',
+  'eraser',
+  'clone-stamp',
+  'spot-heal',
+  'dodge-burn',
+  'smudge-blur',
+  'sel-quick',
+  'mask-paint',
+]);
 
 function computeMarqueeRect(
   startX: number,
@@ -233,6 +251,91 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.lineTo(docOrigin.x + docScreenW / 2, docOrigin.y + docScreenH);
         ctx.moveTo(docOrigin.x, docOrigin.y + docScreenH / 2);
         ctx.lineTo(docOrigin.x + docScreenW, docOrigin.y + docScreenH / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 1b. Optional Seamless Tile Seam Heatmap & Center Tile Badge
+      if (s.doc.seamlessWrap.enabled) {
+        if (s.showSeamHeatmap) {
+          const hm = engine.getSeamHeatmapCanvas();
+          if (hm) {
+            ctx.save();
+            ctx.globalAlpha = 0.82;
+            ctx.drawImage(hm, docOrigin.x, docOrigin.y, docScreenW, docScreenH);
+            ctx.restore();
+          }
+        }
+        ctx.save();
+        ctx.strokeStyle = '#FF5470';
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(docOrigin.x, docOrigin.y, docScreenW, docScreenH);
+        const modeText =
+          s.doc.seamlessWrap.previewMode === 'half-drop'
+            ? 'HALF-DROP WRAP'
+            : s.doc.seamlessWrap.previewMode === 'half-brick'
+              ? 'BRICK WRAP'
+              : '3×3 WRAP TILE';
+        ctx.font = '800 9px "Fredoka", sans-serif';
+        const bw = ctx.measureText(modeText).width + 12;
+        ctx.fillStyle = '#3B1F16';
+        ctx.fillRect(docOrigin.x + 6, Math.max(4, docOrigin.y - 19), bw, 16);
+        ctx.fillStyle = '#57CC99';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(modeText, docOrigin.x + 6 + bw / 2, Math.max(4, docOrigin.y - 19) + 8);
+        ctx.restore();
+      }
+
+      // 1c. Live Symmetry Guide Overlay (Vertical / Horizontal / Quad / Radial / Mandala)
+      if (s.symmetry.mode !== 'off' && s.symmetry.showGuides) {
+        const scx = docOrigin.x + docScreenW * s.symmetry.centerX;
+        const scy = docOrigin.y + docScreenH * s.symmetry.centerY;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(docOrigin.x, docOrigin.y, docScreenW, docScreenH);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+
+        if (s.symmetry.mode === 'vertical' || s.symmetry.mode === 'quad') {
+          ctx.beginPath();
+          ctx.moveTo(scx, docOrigin.y);
+          ctx.lineTo(scx, docOrigin.y + docScreenH);
+          ctx.stroke();
+        }
+        if (s.symmetry.mode === 'horizontal' || s.symmetry.mode === 'quad') {
+          ctx.beginPath();
+          ctx.moveTo(docOrigin.x, scy);
+          ctx.lineTo(docOrigin.x + docScreenW, scy);
+          ctx.stroke();
+        }
+        if (s.symmetry.mode === 'radial' || s.symmetry.mode === 'mandala') {
+          const spokes = Math.max(3, Math.min(16, s.symmetry.spokes));
+          const maxLen = Math.hypot(docScreenW, docScreenH);
+          const totalAxes = s.symmetry.mode === 'mandala' ? spokes * 2 : spokes;
+          for (let k = 0; k < totalAxes; k++) {
+            const ang = (k * Math.PI * 2) / totalAxes - Math.PI / 2;
+            ctx.strokeStyle =
+              s.symmetry.mode === 'mandala' && k % 2 === 1
+                ? 'rgba(255, 84, 112, 0.65)'
+                : 'rgba(14, 165, 233, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(scx, scy);
+            ctx.lineTo(scx + Math.cos(ang) * maxLen, scy + Math.sin(ang) * maxLen);
+            ctx.stroke();
+          }
+        }
+
+        // Center pivot ring
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#FFD23F';
+        ctx.strokeStyle = '#3B1F16';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(scx, scy, 5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
@@ -448,12 +551,99 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.restore();
       }
 
-      // 4c. Live Quick Select / Mask Brush Cursor Ring
+      // 4c. Live Brush / Retouch / Quick Select / Mask Cursor Ring + Clone Crosshair + Pull-String + Gradient Line + Eyedropper Loupe
       const hover = hoverDocRef.current;
-      if (hover && (s.activeTool === 'sel-quick' || s.activeTool === 'mask-paint')) {
+
+      // Lazy Nezumi Pull-String Tether during brush stroke
+      const pullStr = engine.getActivePullString();
+      if (pullStr && drag?.type === 'brush-paint') {
+        const sa = docToScreen(cam, pullStr.ax, pullStr.ay);
+        const sr = docToScreen(cam, pullStr.rx, pullStr.ry);
+        ctx.save();
+        ctx.strokeStyle = '#FF5470';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(sa.x, sa.y);
+        ctx.lineTo(sr.x, sr.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Interactive Gradient Line Preview
+      if (drag?.type === 'gradient-drag') {
+        const p0 = docToScreen(cam, drag.x0, drag.y0);
+        const p1 = docToScreen(cam, drag.x1, drag.y1);
+        ctx.save();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+        ctx.strokeStyle = '#3B1F16';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const [pt, col] of [
+          [p0, '#57CC99'],
+          [p1, '#FFD23F'],
+        ] as const) {
+          ctx.fillStyle = col;
+          ctx.strokeStyle = '#3B1F16';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Clone Stamp / Manual Heal Live Offset Crosshair
+      if (
+        (s.activeTool === 'clone-stamp' || (s.activeTool === 'spot-heal' && s.healMode === 'manual')) &&
+        s.cloneSource
+      ) {
+        const liveOff = engine.getLiveCloneOffset();
+        const srcDocX =
+          hover && liveOff ? hover.x + liveOff.dx : s.cloneSource.x;
+        const srcDocY =
+          hover && liveOff ? hover.y + liveOff.dy : s.cloneSource.y;
+        const sc = docToScreen(cam, srcDocX, srcDocY);
+        ctx.save();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, 9, 0, Math.PI * 2);
+        ctx.moveTo(sc.x - 13, sc.y);
+        ctx.lineTo(sc.x + 13, sc.y);
+        ctx.moveTo(sc.x, sc.y - 13);
+        ctx.lineTo(sc.x, sc.y + 13);
+        ctx.stroke();
+        ctx.strokeStyle = '#FF5470';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, 9, 0, Math.PI * 2);
+        ctx.moveTo(sc.x - 13, sc.y);
+        ctx.lineTo(sc.x + 13, sc.y);
+        ctx.moveTo(sc.x, sc.y - 13);
+        ctx.lineTo(sc.x, sc.y + 13);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Live Brush Ring Cursor
+      if (hover && BRUSH_RING_TOOLS.has(s.activeTool)) {
         const sc = docToScreen(cam, hover.x, hover.y);
-        const brushDiam = s.activeTool === 'sel-quick' ? s.quickBrushSize : s.maskBrushSize;
-        const r = Math.max(4, (brushDiam * 0.5) * cam.zoom);
+        const brushDiam =
+          s.activeTool === 'sel-quick'
+            ? s.quickBrushSize
+            : s.activeTool === 'mask-paint'
+              ? s.maskBrushSize
+              : s.brush.size;
+        const r = Math.max(3, brushDiam * 0.5 * cam.zoom);
         ctx.save();
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
@@ -461,7 +651,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.arc(sc.x, sc.y, r, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = '#3B1F16';
+        ctx.strokeStyle = s.activeTool === 'eraser' ? '#FF5470' : '#3B1F16';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(sc.x, sc.y, r, 0, Math.PI * 2);
@@ -481,6 +671,64 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           ctx.stroke();
         }
         ctx.restore();
+      }
+
+      // Eyedropper Live Magnified Color Loupe
+      if (hover && s.activeTool === 'eyedropper') {
+        const info = engine.getEyedropperPreviewAt(hover.x, hover.y);
+        if (info) {
+          const sc = docToScreen(cam, hover.x, hover.y);
+          const loupeR = 34;
+          const lx = Math.max(loupeR + 6, Math.min(cssW - loupeR - 6, sc.x));
+          const ly = sc.y - loupeR - 18 >= 6 ? sc.y - loupeR - 18 : sc.y + loupeR + 18;
+          const cellPx = (loupeR * 2) / info.patchSize;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, loupeR, 0, Math.PI * 2);
+          ctx.clip();
+          for (let py = 0; py < info.patchSize; py++) {
+            for (let px = 0; px < info.patchSize; px++) {
+              const i = (py * info.patchSize + px) * 4;
+              ctx.fillStyle = `rgb(${info.patch[i]}, ${info.patch[i + 1]}, ${info.patch[i + 2]})`;
+              ctx.fillRect(
+                lx - loupeR + px * cellPx,
+                ly - loupeR + py * cellPx,
+                cellPx + 0.5,
+                cellPx + 0.5
+              );
+            }
+          }
+          // Center target pixel square
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(lx - cellPx / 2, ly - cellPx / 2, cellPx, cellPx);
+          ctx.restore();
+
+          // Outer sampled color ring
+          ctx.save();
+          ctx.strokeStyle = info.hex;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(lx, ly, loupeR + 2, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#3B1F16';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(lx, ly, loupeR + 5, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Hex pill readout
+          ctx.fillStyle = '#3B1F16';
+          ctx.fillRect(lx - 30, ly + loupeR + 7, 60, 17);
+          ctx.fillStyle = '#FFD23F';
+          ctx.font = '800 10px "Fredoka", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(info.hex, lx, ly + loupeR + 15.5);
+          ctx.restore();
+        }
       }
 
       // 5. Perspective & Mesh Warp handles are rendered interactively by <MeshWarpOverlay />
@@ -608,6 +856,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     snap.quickBrushSize,
     snap.quickBrushMode,
     snap.maskBrushSize,
+    snap.brush.size,
+    snap.symmetry,
+    snap.cloneSource,
+    snap.healMode,
+    snap.doc.seamlessWrap,
+    snap.showSeamHeatmap,
+    snap.seamScore,
   ]);
 
   const getLocalScreenPt = (e: PointerEvent | React.PointerEvent) => {
@@ -715,6 +970,59 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         engine.beginInteractiveTransform(`3D Tilted ${activeLayer.name}`);
         dragRef.current = { type: 'warp-pin', pinIdx: idx };
       }
+    } else if (s.activeTool === 'brush' || s.activeTool === 'eraser') {
+      const mode = s.activeTool === 'eraser' ? 'erase' : 'paint';
+      const sess = engine.beginBrushStroke(mode);
+      if (sess) {
+        dragRef.current = { type: 'brush-paint', mode };
+        const px = s.doc.seamlessWrap.enabled ? docPt.x : clampedX;
+        const py = s.doc.seamlessWrap.enabled ? docPt.y : clampedY;
+        engine.pushBrushSample({
+          x: px,
+          y: py,
+          pressure: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.85,
+          tiltX: e.tiltX || 0,
+          tiltY: e.tiltY || 0,
+        });
+      }
+    } else if (
+      s.activeTool === 'clone-stamp' ||
+      s.activeTool === 'spot-heal' ||
+      s.activeTool === 'dodge-burn' ||
+      s.activeTool === 'smudge-blur'
+    ) {
+      const retouchTool = s.activeTool as
+        | 'clone-stamp'
+        | 'spot-heal'
+        | 'dodge-burn'
+        | 'smudge-blur';
+      if (
+        e.altKey &&
+        (retouchTool === 'clone-stamp' || (retouchTool === 'spot-heal' && s.healMode === 'manual'))
+      ) {
+        engine.setCloneSource({ x: clampedX, y: clampedY });
+        return;
+      }
+      const px = s.doc.seamlessWrap.enabled ? docPt.x : clampedX;
+      const py = s.doc.seamlessWrap.enabled ? docPt.y : clampedY;
+      const started = engine.beginRetouchStroke(retouchTool, px, py);
+      if (started) {
+        dragRef.current = { type: 'retouch-stroke', tool: retouchTool };
+      }
+    } else if (s.activeTool === 'paint-bucket') {
+      engine.runPaintBucketAt(clampedX, clampedY);
+    } else if (s.activeTool === 'gradient') {
+      dragRef.current = {
+        type: 'gradient-drag',
+        x0: clampedX,
+        y0: clampedY,
+        x1: clampedX,
+        y1: clampedY,
+      };
+      engine.requestRender(true);
+    } else if (s.activeTool === 'eyedropper') {
+      dragRef.current = { type: 'eyedropper-drag' };
+      engine.pickColorAt(clampedX, clampedY);
     } else if (s.activeTool === 'mask-paint') {
       const session = engine.beginMaskStroke();
       if (session) {
@@ -788,16 +1096,18 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
     const docPt = screenToDoc(s.camera, sp.x, sp.y);
     const clampedX = Math.max(0, Math.min(s.doc.width - 1, docPt.x));
     const clampedY = Math.max(0, Math.min(s.doc.height - 1, docPt.y));
-    hoverDocRef.current = { x: clampedX, y: clampedY };
+    hoverDocRef.current = s.doc.seamlessWrap.enabled
+      ? { x: docPt.x, y: docPt.y }
+      : { x: clampedX, y: clampedY };
 
     const drag = dragRef.current;
     if (!drag) {
-      // Hover previews for Magnetic Lasso, Polygonal/Pen rubber-band, and Quick Select / Mask Brush cursor
+      // Hover previews for Magnetic Lasso, Polygonal/Pen rubber-band, Brush ring, Clone crosshair, and Eyedropper loupe
       if (s.activeTool === 'sel-magnetic' && s.magneticAnchors.length > 0) {
         engine.updateMagneticPreview({ x: clampedX, y: clampedY });
       } else if (
-        s.activeTool === 'sel-quick' ||
-        s.activeTool === 'mask-paint' ||
+        BRUSH_RING_TOOLS.has(s.activeTool) ||
+        s.activeTool === 'eyedropper' ||
         ((s.activeTool === 'sel-poly' || s.activeTool === 'sel-pen') && s.polyPoints.length > 0)
       ) {
         engine.requestRender(true);
@@ -822,6 +1132,54 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       engine.panBy(sp.x - drag.lastX, sp.y - drag.lastY, true);
       drag.lastX = sp.x;
       drag.lastY = sp.y;
+      return;
+    }
+
+    if (drag.type === 'brush-paint') {
+      for (const sample of coalesced) {
+        const ssp = getLocalScreenPt(sample);
+        const sDoc = screenToDoc(s.camera, ssp.x, ssp.y);
+        const px = s.doc.seamlessWrap.enabled
+          ? sDoc.x
+          : Math.max(0, Math.min(s.doc.width - 1, sDoc.x));
+        const py = s.doc.seamlessWrap.enabled
+          ? sDoc.y
+          : Math.max(0, Math.min(s.doc.height - 1, sDoc.y));
+        engine.pushBrushSample({
+          x: px,
+          y: py,
+          pressure: sample.pointerType === 'pen' && sample.pressure > 0 ? sample.pressure : 0.85,
+          tiltX: sample.tiltX || 0,
+          tiltY: sample.tiltY || 0,
+        });
+      }
+      return;
+    }
+
+    if (drag.type === 'retouch-stroke') {
+      for (const sample of coalesced) {
+        const ssp = getLocalScreenPt(sample);
+        const sDoc = screenToDoc(s.camera, ssp.x, ssp.y);
+        const px = s.doc.seamlessWrap.enabled
+          ? sDoc.x
+          : Math.max(0, Math.min(s.doc.width - 1, sDoc.x));
+        const py = s.doc.seamlessWrap.enabled
+          ? sDoc.y
+          : Math.max(0, Math.min(s.doc.height - 1, sDoc.y));
+        engine.pushRetouchSample(px, py);
+      }
+      return;
+    }
+
+    if (drag.type === 'gradient-drag') {
+      drag.x1 = clampedX;
+      drag.y1 = clampedY;
+      engine.requestRender(true);
+      return;
+    }
+
+    if (drag.type === 'eyedropper-drag') {
+      engine.pickColorAt(clampedX, clampedY);
       return;
     }
 
@@ -916,6 +1274,19 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
       engine.setSplitRatio(s.splitBeforeAfter.splitRatio, false);
     } else if (drag.type === 'move' || drag.type === 'warp-pin') {
       engine.endInteractiveTransform();
+    } else if (drag.type === 'brush-paint') {
+      engine.endBrushStroke();
+    } else if (drag.type === 'retouch-stroke') {
+      engine.endRetouchStroke();
+    } else if (drag.type === 'gradient-drag') {
+      const endX = Math.max(0, Math.min(s.doc.width - 1, docPt.x));
+      const endY = Math.max(0, Math.min(s.doc.height - 1, docPt.y));
+      engine.applyGradientStroke(drag.x0, drag.y0, endX, endY);
+    } else if (drag.type === 'eyedropper-drag') {
+      engine.pickColorAt(
+        Math.max(0, Math.min(s.doc.width - 1, docPt.x)),
+        Math.max(0, Math.min(s.doc.height - 1, docPt.y))
+      );
     } else if (drag.type === 'mask-paint') {
       engine.endMaskStroke();
     } else if (drag.type === 'sel-drag') {
@@ -945,7 +1316,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
 
   const onPointerLeave = () => {
     hoverDocRef.current = null;
-    if (snap.activeTool === 'sel-quick' || snap.activeTool === 'mask-paint') {
+    if (BRUSH_RING_TOOLS.has(snap.activeTool) || snap.activeTool === 'eyedropper') {
       engine.requestRender(false);
     }
   };
@@ -961,7 +1332,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
 
   const cursorStyle = snap.spacePanning
     ? 'grab'
-    : snap.activeTool === 'sel-quick' || snap.activeTool === 'mask-paint'
+    : BRUSH_RING_TOOLS.has(snap.activeTool)
       ? 'none'
       : (toolRegistry.get(snap.activeTool)?.cursor ?? 'crosshair');
 

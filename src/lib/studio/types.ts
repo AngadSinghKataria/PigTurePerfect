@@ -196,6 +196,27 @@ export type SmartFilterKind =
   | 'swirl'
   | 'pinch-spherize';
 
+export type SmartFilterMaskShape =
+  | 'none'
+  | 'radial-center'
+  | 'radial-edge'
+  | 'linear-top'
+  | 'linear-bottom'
+  | 'linear-left'
+  | 'linear-right';
+
+export interface SmartFilterMaskConfig {
+  enabled: boolean;
+  shape: SmartFilterMaskShape;
+  inverted: boolean;
+  density: number;      // 0..100
+  feather: number;      // 0..100
+  centerX?: number;     // 0..1 normalized
+  centerY?: number;     // 0..1 normalized
+  radius?: number;      // 0.05..1 normalized
+  tileLayerId?: string;
+}
+
 export interface SmartFilterNode {
   id: string;
   kind: SmartFilterKind;
@@ -203,7 +224,34 @@ export interface SmartFilterNode {
   opacity: number;
   blendMode: BlendMode27;
   params: Record<string, number | string | boolean>;
+  mask?: SmartFilterMaskConfig;
 }
+
+export type Phase3AdjustmentType =
+  | 'brightness-contrast'
+  | 'levels'
+  | 'curves'
+  | 'exposure'
+  | 'vibrance'
+  | 'hue-saturation'
+  | 'color-balance'
+  | 'black-white'
+  | 'photo-filter'
+  | 'channel-mixer'
+  | 'gradient-map'
+  | 'posterize'
+  | 'threshold'
+  | 'invert'
+  | 'lut-3d';
+
+export type AdjustmentParamValue =
+  | number
+  | string
+  | boolean
+  | number[]
+  | GradientStop[]
+  | Array<{ x: number; y: number }>
+  | Record<string, { hue: number; sat: number; lum: number }>;
 
 /**
  * Discriminated union of non-destructive Adjustment Layer payloads.
@@ -220,24 +268,8 @@ export type AdjustmentConfig =
       blur: number;       // 0..12
     }
   | {
-      type:
-        | 'levels'
-        | 'curves'
-        | 'exposure'
-        | 'brightness-contrast'
-        | 'vibrance'
-        | 'hue-saturation'
-        | 'color-balance'
-        | 'black-white'
-        | 'photo-filter'
-        | 'channel-mixer'
-        | 'gradient-map'
-        | 'selective-color'
-        | 'posterize'
-        | 'threshold'
-        | 'invert'
-        | 'lut-3d';
-      params: Record<string, number | string | boolean | number[] | GradientStop[]>;
+      type: Phase3AdjustmentType | 'selective-color';
+      params: Record<string, AdjustmentParamValue>;
     };
 
 export interface VectorShapePayload {
@@ -358,7 +390,85 @@ export interface StudioDocument {
   colorProofing: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
   safeZoneOverlay: 'none' | 'reels-9x16' | 'ig-4x5' | 'ig-1x1' | 'yt-16x9' | 'print-bleed';
   snapshots: StudioSnapshotSlot[];
+  customBrushPresets?: SerializedBrushPreset[];
+  colorSwatches?: string[];
 }
+
+export type BrushTipKind =
+  | 'round'
+  | 'soft-airbrush'
+  | 'chalk'
+  | 'watercolor'
+  | 'ink'
+  | 'pixel'
+  | 'splatter'
+  | 'piggy'
+  | 'custom';
+
+export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'quad' | 'radial' | 'mandala';
+
+export interface SymmetryConfig {
+  mode: SymmetryMode;
+  spokes: number; // 3..16 for radial & mandala
+  centerX: number; // 0..1 normalized document coordinate
+  centerY: number; // 0..1 normalized document coordinate
+  showGuides: boolean;
+}
+
+export interface SerializedCustomBrushTip {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  alphaBase64: string;
+}
+
+export interface BrushSettings {
+  presetId: string;
+  color: string;
+  secondaryColor: string;
+  size: number; // 1..300 px
+  hardness: number; // 0..1
+  opacity: number; // 0.01..1
+  flow: number; // 0.02..1
+  buildup: boolean;
+  spacing: number; // 0.05..2.0
+  smoothing: number; // 0..1 (Lazy Nezumi pull-string stabilizer)
+  scatter: number; // 0..2.0
+  scatterCount: number; // 1..6
+  sizeJitter: number; // 0..1
+  angleJitter: number; // 0..1
+  hueJitter: number; // 0..1
+  pressureSize: boolean;
+  pressureOpacity: boolean;
+  tiltShading: boolean;
+  tipKind: BrushTipKind;
+  customTipId?: string;
+}
+
+export interface SerializedBrushPreset {
+  id: string;
+  name: string;
+  plainHint: string;
+  badge?: string;
+  isCustom?: boolean;
+  settings: Partial<BrushSettings>;
+  customTip?: SerializedCustomBrushTip;
+}
+
+export type GradientToolType = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond';
+
+export interface GradientToolConfig {
+  type: GradientToolType;
+  stops: GradientStop[];
+  reverse: boolean;
+  opacity: number; // 0..100
+}
+
+export type DodgeBurnMode = 'dodge' | 'burn' | 'sponge-sat' | 'sponge-desat';
+export type TonalRange = 'shadows' | 'midtones' | 'highlights';
+export type SmudgeBlurMode = 'smudge' | 'blur' | 'sharpen';
+export type HealMode = 'spot' | 'manual';
 
 export type WorkspaceMode = 'simple' | 'pro';
 
@@ -368,6 +478,15 @@ export type BuiltinToolId =
   | 'crop'
   | 'perspective'
   | 'liquify'
+  | 'brush'
+  | 'eraser'
+  | 'clone-stamp'
+  | 'spot-heal'
+  | 'dodge-burn'
+  | 'smudge-blur'
+  | 'paint-bucket'
+  | 'gradient'
+  | 'eyedropper'
   | 'mask-paint'
   | 'sel-rect'
   | 'sel-ellipse'
@@ -400,7 +519,7 @@ export interface SelectionTransformDraft {
 
 export type ToolId = BuiltinToolId | (string & {});
 
-export type InspectorTabId = 'layers' | 'cutout' | 'looks' | (string & {});
+export type InspectorTabId = 'layers' | 'brush' | 'wrap' | 'cutout' | 'looks' | (string & {});
 
 export interface Rect {
   x: number;
