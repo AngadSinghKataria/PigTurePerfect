@@ -367,5 +367,39 @@ function renderVariantProps(variant: PigVariant) {
           <circle cx="159" cy="151" r="2" fill="#FFF9F2" />
         </g>
       );
+
+    case 'id-exam-photo':
+      return (
+        <g>
+          {/* Photo-booth camera viewfinder frame on top */}
+          <rect x="74" y="20" width="52" height="28" rx="8" fill="#38BDF8" stroke="#3B1F16" strokeWidth="3.5" />
+          <circle cx="100" cy="34" r="9" fill="#FFF9F2" stroke="#3B1F16" strokeWidth="3" />
+          <circle cx="100" cy="34" r="4" fill="#3B1F16" />
+          <rect x="112" y="25" width="7" height="5" rx="1.5" fill="#FFD23F" />
+          {/* Tiny Passport Booklet held on right */}
+          <rect x="142" y="116" width="34" height="44" rx="5" transform="rotate(8 159 138)" fill="#1D4ED8" stroke="#3B1F16" strokeWidth="3" />
+          <circle cx="159" cy="134" r="8" fill="none" stroke="#FFD23F" strokeWidth="2" />
+          <line x1="151" y1="134" x2="167" y2="134" stroke="#FFD23F" strokeWidth="1.5" />
+          <line x1="159" y1="126" x2="159" y2="142" stroke="#FFD23F" strokeWidth="1.5" />
+          <line x1="150" y1="149" x2="167" y2="151" stroke="#FFD23F" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
+
+    case 'marketplace-checker':
+      return (
+        <g>
+          {/* Green Shopkeeper Visor */}
+          <path d="M56 56 Q100 32 144 56 Z" fill="#57CC99" stroke="#3B1F16" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="M50 56 Q100 66 150 56" stroke="#3B1F16" strokeWidth="5" strokeLinecap="round" fill="none" />
+          <path d="M54 55 Q100 63 146 55" stroke="#15803D" strokeWidth="3" strokeLinecap="round" fill="none" />
+          {/* Checklist Clipboard */}
+          <rect x="140" y="112" width="38" height="48" rx="6" transform="rotate(6 159 136)" fill="#FFF9F2" stroke="#3B1F16" strokeWidth="3" />
+          <rect x="150" y="108" width="18" height="9" rx="3" transform="rotate(6 159 112)" fill="#FFD23F" stroke="#3B1F16" strokeWidth="2.5" />
+          <path d="M148 128 L153 133 L162 123" stroke="#15803D" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d="M147 143 L152 148 L161 138" stroke="#15803D" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <line x1="165" y1="130" x2="173" y2="131" stroke="#3B1F16" strokeWidth="2.5" strokeLinecap="round" />
+          <line x1="164" y1="145" x2="172" y2="146" stroke="#3B1F16" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
   }
 }
