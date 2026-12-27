@@ -18,6 +18,7 @@ export interface ShortcutHandlers {
   setSpacePanning: (active: boolean) => void;
   undoSelectionAnchor?: () => void;
   confirmSelectionPath?: () => void;
+  toggleFreeTransform?: () => void;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -89,6 +90,12 @@ export function attachStudioShortcuts(handlers: ShortcutHandlers): () => void {
     if (mod && key === 'd') {
       e.preventDefault();
       handlers.deselect();
+      return;
+    }
+
+    if (mod && key === 't' && handlers.toggleFreeTransform) {
+      e.preventDefault();
+      handlers.toggleFreeTransform();
       return;
     }
 

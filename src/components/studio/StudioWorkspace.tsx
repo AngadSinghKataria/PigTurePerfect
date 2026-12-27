@@ -14,6 +14,7 @@ import { ColorRangeModal } from './selection/ColorRangeModal';
 import { RefineEdgeModal } from './selection/RefineEdgeModal';
 import { SelectionOptionsBar } from './selection/SelectionOptionsBar';
 import { TopMenuBar } from './TopMenuBar';
+import { LiquifyModal } from './transform/LiquifyModal';
 
 export const StudioWorkspace: React.FC = () => {
   const engineRef = useRef<StudioEngine | null>(null);
@@ -44,6 +45,8 @@ export const StudioWorkspace: React.FC = () => {
         const s = engine.getSnapshot();
         if (s.commandPaletteOpen) {
           engine.setCommandPaletteOpen(false);
+        } else if (s.liquifyModalOpen) {
+          engine.setLiquifyModalOpen(false);
         } else if (s.blendIfModalLayerId) {
           engine.openBlendIfModal(null);
         } else if (s.refineEdgeModalOpen) {
@@ -54,6 +57,8 @@ export const StudioWorkspace: React.FC = () => {
           engine.setNewDocModalOpen(false);
         } else if (s.resizeCanvasModalOpen) {
           engine.setResizeCanvasModalOpen(false);
+        } else if (s.freeTransformActive) {
+          engine.cancelFreeTransform();
         } else if (s.selectionTransform?.active) {
           engine.cancelSelectionTransform();
         } else if (s.magneticAnchors.length > 0) {
@@ -86,6 +91,7 @@ export const StudioWorkspace: React.FC = () => {
       setSpacePanning: (active) => engine.setSpacePanning(active),
       undoSelectionAnchor: () => engine.undoLastSelectionAnchor(),
       confirmSelectionPath: () => engine.confirmActiveSelectionPath(),
+      toggleFreeTransform: () => engine.toggleFreeTransform(),
     });
   }, [engine]);
 
@@ -127,6 +133,7 @@ export const StudioWorkspace: React.FC = () => {
       <BlendIfModal engine={engine} snap={snap} />
       <ColorRangeModal engine={engine} snap={snap} />
       <RefineEdgeModal engine={engine} snap={snap} />
+      <LiquifyModal engine={engine} snap={snap} />
     </div>
   );
 };

@@ -6,6 +6,8 @@ import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
 import { toolRegistry } from '@/lib/studio/registries';
 import { drawSelectionContourAnts } from '@/lib/studio/selection/contourAnts';
 import { isLayerLocked } from '@/lib/studio/types';
+import { FreeTransformOverlay } from './transform/FreeTransformOverlay';
+import { MeshWarpOverlay } from './transform/MeshWarpOverlay';
 
 interface CanvasViewportProps {
   engine: StudioEngine;
@@ -481,31 +483,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
         ctx.restore();
       }
 
-      // 5. 4-Corner Perspective Warp Handles (3D Tilt)
-      const activeLayer = engine.getActiveLayer();
-      if (s.activeTool === 'perspective' && activeLayer?.kind === 'image' && activeLayer.transform.warpPoints) {
-        const pts = activeLayer.transform.warpPoints.map((p) =>
-          docToScreen(cam, p.x * docW, p.y * docH)
-        );
-        ctx.save();
-        ctx.strokeStyle = '#FF5470';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        pts.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
-        ctx.closePath();
-        ctx.stroke();
-        for (const p of pts) {
-          ctx.fillStyle = '#FFD23F';
-          ctx.strokeStyle = '#3B1F16';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      // 5. Perspective & Mesh Warp handles are rendered interactively by <MeshWarpOverlay />
 
       // 6. Interactive Crop & Straighten Box
       if (s.activeTool === 'crop' && s.cropDraft) {
@@ -1012,6 +990,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ engine, snap }) 
           ref={overlayCanvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
         />
+
+        {/* Phase 7 Interactive Free Transform Gizmo & 4-Corner / 3×3 / 4×4 Mesh Warp Overlays */}
+        <FreeTransformOverlay engine={engine} snap={snap} />
+        <MeshWarpOverlay engine={engine} snap={snap} />
 
         {/* Subtle Bottom-Left Zoom & Engine HUD */}
         <div className="pointer-events-auto absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-1 rounded-xl border-2 border-[#3B1F16] bg-white/95 px-2 py-1 text-[10px] font-extrabold text-[#3B1F16] shadow-[2px_2px_0_#3B1F16]">

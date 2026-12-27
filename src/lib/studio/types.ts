@@ -113,20 +113,42 @@ export interface VectorPathData {
 
 export type VectorMaskPreset = 'none' | 'circle' | 'rounded' | 'star' | 'pig';
 
+export type WarpPresetId =
+  | 'custom'
+  | 'arc'
+  | 'flag'
+  | 'cylinder'
+  | 'bulge'
+  | 'wave'
+  | 'fish'
+  | 'shell';
+
+export interface MeshKnotTangents {
+  inU: { x: number; y: number };
+  outU: { x: number; y: number };
+  inV: { x: number; y: number };
+  outV: { x: number; y: number };
+}
+
 export interface LayerTransform {
   x: number;
   y: number;
   scaleX: number;
   scaleY: number;
   rotation: number; // degrees
-  skewX: number;    // degrees / percent
-  skewY: number;    // degrees / percent
+  skewX: number;    // degrees (-75..75)
+  skewY: number;    // degrees (-75..75)
   pivotX: number;   // 0..1 normalized
   pivotY: number;   // 0..1 normalized
   flipH: boolean;
   flipV: boolean;
+  /** Optional 4-corner free distort offsets [TL, TR, BR, BL] in normalized layer space */
+  distortOffsets?: Array<{ x: number; y: number }>;
   warpMode: 'none' | 'perspective' | 'mesh-3x3' | 'mesh-4x4';
   warpPoints?: Array<{ x: number; y: number }>;
+  warpTangents?: MeshKnotTangents[];
+  warpPreset?: WarpPresetId;
+  warpBend?: number; // -100..100
 }
 
 export interface LayerMaskConfig {
@@ -342,8 +364,10 @@ export type WorkspaceMode = 'simple' | 'pro';
 
 export type BuiltinToolId =
   | 'move'
+  | 'free-transform'
   | 'crop'
   | 'perspective'
+  | 'liquify'
   | 'mask-paint'
   | 'sel-rect'
   | 'sel-ellipse'

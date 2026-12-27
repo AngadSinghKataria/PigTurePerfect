@@ -7,6 +7,7 @@ import {
   Hand,
   Lasso,
   Magnet,
+  Maximize2,
   Move,
   Paintbrush,
   PenTool,
@@ -14,6 +15,7 @@ import {
   Square,
   Type,
   Wand2,
+  Waves,
   ZoomIn,
 } from 'lucide-react';
 import type { StudioEngine, StudioUISnapshot } from '@/lib/studio/engine';
@@ -28,10 +30,14 @@ function renderToolIcon(icon: ToolDefinition['icon']): React.ReactNode {
   switch (icon) {
     case 'move':
       return <Move className="h-4 w-4 shrink-0" />;
+    case 'free-transform':
+      return <Maximize2 className="h-4 w-4 shrink-0" />;
     case 'crop':
       return <Crop className="h-4 w-4 shrink-0" />;
     case 'perspective':
       return <Grid className="h-4 w-4 shrink-0" />;
+    case 'liquify':
+      return <Waves className="h-4 w-4 shrink-0" />;
     case 'mask-paint':
     case 'brush':
       return <Paintbrush className="h-4 w-4 shrink-0" />;

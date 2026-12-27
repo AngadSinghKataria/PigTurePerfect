@@ -409,6 +409,114 @@ try {
   await page.locator('[data-refine-edge-apply]').click();
   await page.locator('[data-refine-edge-modal]').waitFor({ state: 'hidden', timeout: 8000 });
 
+  // PigTure Studio Pro — Phase 7 E2E (Free Transform Gizmo, 60fps GPU Perspective & 3×3/4×4 Mesh Warp, GPU Liquify Modal)
+  await page.goto(`${ORIGIN}${BASE}/studio/`, { waitUntil: 'networkidle' });
+  await page.locator('[data-studio-workspace]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-mode-btn="pro"]').click();
+  await page.waitForTimeout(250);
+
+  // 1) Free Transform Gizmo: open via toolbar, test 9-point pivot, Flip, Rotate 90, numeric HUD & commit
+  await page.locator('[data-tool-id="free-transform"]').click();
+  await page.locator('[data-free-transform-overlay]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-free-transform-bar]').waitFor({ state: 'visible', timeout: 5000 });
+  const ftHandleCount = await page.locator('[data-ft-handle]').count();
+  if (ftHandleCount < 10) {
+    errors.push(`Phase 7 expected >=10 Free Transform handles (8 resize + rot + pivot), found ${ftHandleCount}`);
+  }
+  await page.locator('[data-ft-pivot="tl"]').click();
+  await page.locator('[data-ft-rot-cw]').click();
+  await page.locator('[data-ft-rot-ccw]').click();
+  await page.locator('[data-ft-flip-h]').click();
+  await page.locator('[data-ft-flip-h]').click();
+  await page.locator('[data-ft-input="angle"]').fill('6');
+  await page.waitForTimeout(150);
+  const ftOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (ftOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 7 Free Transform active');
+  }
+  await page.locator('[data-ft-commit]').click();
+  await page.locator('[data-free-transform-overlay]').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // 2) GPU Liquify Modal: open, paint Freeze Mask + Forward Push + Bloat strokes, toggle Before/After & Apply full-res
+  await page.locator('[data-layer-kind="image"]').first().click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-tool-id="liquify"]').click();
+  await page.locator('[data-liquify-modal]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(250);
+  const liqCanvas = page.locator('[data-liquify-canvas]');
+  const liqBox = await liqCanvas.boundingBox();
+  if (!liqBox || liqBox.width < 100) {
+    errors.push('Phase 7 Liquify preview canvas failed to render');
+  } else {
+    // Paint Freeze protection mask on top-left corner, then Forward Push & Bloat in center
+    await page.locator('[data-liquify-brush="freeze"]').click();
+    await page.mouse.move(liqBox.x + liqBox.width * 0.25, liqBox.y + liqBox.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(liqBox.x + liqBox.width * 0.32, liqBox.y + liqBox.height * 0.35, { steps: 4 });
+    await page.mouse.up();
+
+    await page.locator('[data-liquify-brush="push"]').click();
+    await page.mouse.move(liqBox.x + liqBox.width * 0.48, liqBox.y + liqBox.height * 0.52);
+    await page.mouse.down();
+    await page.mouse.move(liqBox.x + liqBox.width * 0.62, liqBox.y + liqBox.height * 0.46, { steps: 6 });
+    await page.mouse.up();
+
+    await page.locator('[data-liquify-brush="bloat"]').click();
+    await page.mouse.click(liqBox.x + liqBox.width * 0.52, liqBox.y + liqBox.height * 0.55);
+  }
+  await page.locator('[data-liquify-before-after]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-liquify-before-after]').click();
+  const liqOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (liqOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 7 Liquify Modal open');
+  }
+  await page.locator('[data-liquify-apply]').click();
+  await page.locator('[data-liquify-modal]').waitFor({ state: 'hidden', timeout: 8000 });
+  await page.waitForTimeout(200);
+
+  // 3) 60fps GPU 4-Corner Perspective & 3×3 / 4×4 Mesh Warp + Presets + Verified Desktop Screenshot
+  await page.locator('[data-tool-id="perspective"]').click();
+  await page.locator('[data-mesh-warp-overlay]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-warp-mode-btn="mesh-4x4"]').click();
+  await page.waitForTimeout(150);
+  const knotCount4 = await page.locator('[data-warp-knot]').count();
+  if (knotCount4 !== 16) {
+    errors.push(`Phase 7 expected 16 knots in 4×4 Mesh Warp, found ${knotCount4}`);
+  }
+  await page.locator('[data-warp-mode-btn="mesh-3x3"]').click();
+  await page.locator('[data-warp-preset="flag"]').click();
+  await page.waitForTimeout(300);
+  const knotCount3 = await page.locator('[data-warp-knot]').count();
+  if (knotCount3 !== 9) {
+    errors.push(`Phase 7 expected 9 knots in 3×3 Mesh Warp, found ${knotCount3}`);
+  }
+  const tangentCount = await page.locator('[data-warp-tangent]').count();
+  if (tangentCount < 2) {
+    errors.push(`Phase 7 expected interactive Bezier tangent handles on active knot, found ${tangentCount}`);
+  }
+
+  await page.locator('[data-studio-workspace]').evaluate((el) => {
+    const y = el.getBoundingClientRect().top + window.scrollY - 78;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  });
+  await page.waitForTimeout(300);
+  const warpDesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (warpDesktopOverflow) {
+    errors.push('Desktop horizontal overflow on /studio/ with Phase 7 3×3 Mesh Warp active');
+  }
+  await page.screenshot({
+    path: path.join(ARTIFACTS_DIR, 'studio-phase7-transform-liquify.png'),
+    fullPage: false,
+  });
+  saveShotCopy('studio-phase7-transform-liquify.png');
+
   // Resize Tool
   await page.goto(`${ORIGIN}${BASE}/resize/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Try Portrait Sample/i }).click();
@@ -1059,6 +1167,43 @@ try {
     if (selVpCheck.scrollW > selVpCheck.innerW + 1) {
       errors.push(`Studio (${vpLabel}) Phase 4 Selection+Cutout horizontal overflow: ${selVpCheck.scrollW} > ${selVpCheck.innerW}`);
     }
+
+    // Phase 7: Verify Free Transform, 3×3 Mesh Warp, and Liquify Modal have zero overflow on tablet/mobile
+    await vpPage.locator('[data-tool-id="free-transform"]').click();
+    await vpPage.waitForTimeout(150);
+    const ftVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (ftVpCheck.scrollW > ftVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 7 Free Transform horizontal overflow: ${ftVpCheck.scrollW} > ${ftVpCheck.innerW}`);
+    }
+    await vpPage.locator('[data-ft-cancel]').click();
+
+    await vpPage.locator('[data-tool-id="perspective"]').click();
+    await vpPage.locator('[data-warp-preset="arc"]').click();
+    await vpPage.waitForTimeout(150);
+    const warpVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (warpVpCheck.scrollW > warpVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 7 Mesh Warp horizontal overflow: ${warpVpCheck.scrollW} > ${warpVpCheck.innerW}`);
+    }
+
+    await vpPage.locator('[data-tool-id="liquify"]').click();
+    await vpPage.locator('[data-liquify-modal]').waitFor({ state: 'visible', timeout: 5000 });
+    await vpPage.waitForTimeout(150);
+    const liqVpCheck = await vpPage.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (liqVpCheck.scrollW > liqVpCheck.innerW + 1) {
+      errors.push(`Studio (${vpLabel}) Phase 7 Liquify Modal horizontal overflow: ${liqVpCheck.scrollW} > ${liqVpCheck.innerW}`);
+    }
+    await vpPage.keyboard.press('Escape');
+    await vpPage.locator('[data-liquify-modal]').waitFor({ state: 'hidden', timeout: 5000 });
+    await vpPage.locator('[data-tool-id="move"]').click();
 
     if (vp.width === 390) {
       await vpPage.locator('[data-studio-workspace]').evaluate((el) => {
