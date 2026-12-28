@@ -1,5 +1,5 @@
 export const SITE_ORIGIN = (
-  import.meta.env?.SITE ?? 'https://angadsinghkataria.github.io'
+  import.meta.env?.SITE ?? 'https://frolicking-piggy.github.io'
 ).replace(/\/+$/, '');
 
 export function getBasePath(): string {

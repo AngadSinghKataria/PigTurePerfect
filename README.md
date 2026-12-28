@@ -26,4 +26,4 @@ This repository includes `.github/workflows/deploy.yml` configured with `actions
 1. Merge this branch into `main`.
 2. Open **Settings → Pages** in your GitHub repository.
 3. Under **Build and deployment → Source**, select **GitHub Actions**.
-4. Every push to `main` automatically builds and publishes PigTure Perfect to `https://<username>.github.io/PigTurePerfect/` (and automatically adapts if a custom domain is configured).
+4. Every push to `main` automatically builds and publishes PigTure Perfect to `https://frolicking-piggy.github.io/PigTurePerfect/` (and automatically adapts if a custom domain is configured).
