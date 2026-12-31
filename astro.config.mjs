@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 const rawBase = process.env.BASE_PATH || '/';
 const normalizedBase = rawBase === '/' ? '/' : `/${rawBase.replace(/^\/+|\/+$/g, '')}`;
-const siteUrl = (process.env.SITE_URL ?? 'https://angadsinghkataria.github.io').replace(/\/+$/, '');
+const siteUrl = (process.env.SITE_URL ?? 'https://frolicking-piggy.github.io').replace(/\/+$/, '');
 
 export default defineConfig({
   site: siteUrl,
